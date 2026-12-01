@@ -1,0 +1,19 @@
+# altclient 配置（装包后复制为 /etc/altroot/altclient.conf 并填实值）
+# 填好后：systemctl enable --now altclient
+# 注意：装包不自动启用本服务（postinstall 不做 systemctl enable）。
+
+# altserver 地址（https 优先；自签证书时用 PIN 校验叶证书指纹）
+SERVER_URL="https://172.16.1.14:8443"
+
+# 管理台注册的客户端令牌（不是超级令牌：超级令牌没有策略）
+TOKEN=""
+
+# 服务器证书 pin（可选）：叶证书 SHA-256 指纹，形如 ab:cd:...；
+# 为空时走系统根证书，或沿用 ~/.config/altroot/pins 下已钉住的值
+PIN=""
+
+# 策略同步间隔（秒，>= 30，缺省 300）
+SYNC_INTERVAL="300"
+
+# 本地状态目录（策略缓存、执行史、待补报队列；缺省 /var/lib/altroot/altclient）
+STATE_DIR="/var/lib/altroot/altclient"

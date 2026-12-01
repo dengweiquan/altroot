@@ -1,0 +1,259 @@
+.TH ALTAMOUNT 1 "2026-10-26" "altroot 1.10.3" "User Commands"
+.SH NAME
+altmount \- mount an altserver backup set or snapshot read-only on the server host, for inspection and single-file retrieval
+.SH SYNOPSIS
+.B altmount mount
+.I set\fR[\fB@\fIsnapshot\fR]
+.I mountpoint
+.RB [ \-\-data
+.IR dir ]
+.RB [ \-\-type
+.IR sys | fs ]
+.RB [ \-\-volume
+.IR name ]
+.RB [ \-\-cache\-mb
+.IR MB ]
+.br
+.B altmount prepare
+.I set\fR[\fB@\fIsnapshot\fR]
+.RB [ \-\-data
+.IR dir ]
+.RB [ \-\-type
+.IR sys | fs ]
+.RB [ \-\-volume
+.IR name ]
+.br
+.B altmount pins
+.RB [ \-\-data
+.IR dir ]
+.br
+.B altmount release
+.I pin-id
+.RB [ \-\-data
+.IR dir ]
+.RB [ \-\-force ]
+.br
+.B altmount \-h
+|
+.B \-V
+.SH DESCRIPTION
+.B altmount
+is a local administrator tool for the
+.BR altserver (1)
+host. It mounts a backup set's snapshot as a read-only
+directory, so standard tools can inspect it and single files
+can be copied out, without restoring a whole volume.
+.PP
+By default the whole snapshot is mounted, one subdirectory
+per volume: whole-system sets get
+.I lv\-<lv-name>
+for each logical volume plus
+.I boot
+and
+.I esp
+where present; file sets mount directly under the mount
+point (no per-volume subdirectories).
+.B \-\-volume
+mounts one volume directly under the mount point instead.
+.PP
+Only sets stored in the server data directory can be
+mounted. The mount is read-only, nodev, nosuid, noexec,
+and private to the mounting user (no allow_other). All
+writes are refused with EROFS. altmount does not assemble
+a chrootable root filesystem from fstab; it presents the
+volumes as stored.
+.PP
+altmount runs in the foreground: it stays up until it
+receives SIGINT, SIGTERM, or SIGHUP, or the mount is
+unmounted externally. There is no daemon mode in v1.
+.SH SNAPSHOT SELECTION
+A set is named as
+.I set
+or
+.IR set@snapshot .
+The snapshot part is empty or
+.B latest
+for the newest snapshot, or an exact snapshot id.
+Prefix matching is not supported. A set name that exists
+in both the whole-system and the file-set namespaces
+requires
+.B \-\-type
+to disambiguate; otherwise the ambiguity is reported as
+an error.
+.SH READ PATH AND INDEXING
+Whole-system volumes are stored as chunked tar streams.
+altmount reads them through a mount index that binds the
+snapshot, volume, payload fingerprint, payload size, and
+manifest bytes, with schema version 1. The index records,
+for each file, its true data offset in the uncompressed
+tar stream (DataOff), its sparse extents where applicable,
+and its attributes. The index is cached beside the
+snapshot's catalog as
+.IR <snapshot>/catalog/<payload>.mount.json ;
+legacy snapshots without a snapshot directory build the
+index in memory only.
+.PP
+On mount, altmount loads the cached index if it matches
+its bindings, else rebuilds it from the stored catalog
+(a fast pass that re-reads each entry's tar header chain
+to recover DataOff, uid, gid, device numbers, and sparse
+extents). If the catalog is missing or unreliable, mounting
+fails and reports that an explicit index build is needed:
+run
+.B altmount prepare
+to scan the volume once and write the index. Mounting
+never silently scans the whole stream on every read, and
+never re-scans per file read.
+.PP
+File sets need no index: their manifests already list
+every file's chunk sequence, and altmount reads directly
+from those entries (so
+.B prepare
+on a file set is a no-op that exits 0).
+.SH VOLUMES THAT CANNOT BE MOUNTED
+A volume stored as a single gzip tar stream (a blob, from
+local or legacy backups) has no random-access index and
+cannot be mounted in v1: mounting a set containing one
+fails with an explicit error naming the volume, and
+.B prepare
+on such a volume fails the same way. Use
+.B \-\-volume
+to mount the mountable volumes of a mixed set
+individually.
+.SH FILE VIEW
+File attributes come from the tar header chain (pax
+records override plain headers): mode, uid, gid, mtime,
+and device numbers. Directories that exist only as
+ancestors of stored paths, and the per-volume container
+directories, are synthetic: mode 0755, uid/gid 0, mtime 0.
+atime and ctime are reported as mtime (the archive keeps
+mtime only). ACLs and xattrs are not presented.
+.PP
+Symbolic links keep their recorded target verbatim.
+Character and block devices and fifos are shown with
+their real type and device numbers, but they carry no
+live device: on Linux the kernel itself mediates these
+opens before the daemon is consulted (device opens are
+refused, EACCES observed; fifo opens follow normal pipe
+semantics, so a plain read open waits for a writer and
+an O_NONBLOCK open succeeds but yields no backup data).
+The daemon additionally returns ENXIO for these opens
+where the kernel ever consults it. Entries with an
+unknown tar type are omitted, and the count is logged
+at mount time.
+.PP
+Path conflicts follow last-wins: when a path appears more
+than once in a volume, the last entry wins (the result a
+restore would produce), with directory-over-directory
+merging. This differs from
+.BR altserver (1)'s
+browse view, which uses first-wins; the two views can
+therefore disagree on duplicated paths, and the mount
+view is the one a restore would produce.
+.PP
+Hard links come only from the archive's hard-link
+entries. Links share the target's inode, as they did at
+backup time. Blocks shared by content deduplication never
+create a shared inode: two files with identical content
+are still two distinct inodes.
+.PP
+Reads are verified, not best-effort. Every chunk is fully
+decoded and checked for length, checksum, and content
+hash before its bytes are served; a missing, truncated,
+or corrupt chunk makes the whole read fail with an I/O
+error. Short reads are never padded with zeros, except
+inside a file's own sparse holes, which read as zeros.
+.SH RESOURCE BOUNDS
+Chunk reads go through a bounded cache (default 64 MiB,
+see
+.BR \-\-cache\-mb ),
+with concurrent fetches of the same chunk coalesced into
+one, fetch concurrency capped at 8, and one file
+descriptor per fetch (never held across fetches). A
+seek to the end of a large file touches only the chunks
+around the requested offset. On unmount, altmount logs
+cache hits and misses, decompressions, stored bytes read,
+logical bytes served, read errors, and sparse-hole bytes.
+.SH SNAPSHOT PROTECTION (PINS)
+While a snapshot is mounted, altmount holds a pin file
+in
+.IR <data>/.mount-pins/<id>.json ,
+recording the set, the fixed snapshot id (never an
+alias), the mountpoint, and the mounting process. The
+server re-reads pins on every protected operation, so
+pins take effect immediately and survive server restarts:
+deleting a pinned snapshot (or its whole set) is refused
+with 409 and a "currently in use" message; retention
+pruning skips pinned snapshots and records the reason in
+the audit log; chunk GC counts pinned snapshots' chunks
+as live. There is no distributed lease in v1: pins are
+local files on the server host.
+.PP
+The pin is released only after the FUSE session has
+really ended and all in-flight reads have drained. A lazy
+unmount therefore does not release the pin early: the
+pin lives until the last reader is gone.
+.PP
+If altmount is killed (SIGKILL) or the host crashes, the
+pin stays behind as a stale pin. List pins with
+.B altmount pins
+(active when the owning altmount process is alive;
+lingering when the owner is gone or unrecognizable but
+the mountpoint is still mounted; stale when the mount
+is certainly gone), clean a lingering mountpoint with a
+normal
+.B umount
+if it is stale, and release the pin with
+.B altmount release
+.IR pin-id .
+Releasing an active or lingering pin is refused unless
+.B \-\-force
+is given; forcing a live pin can let the server delete a
+snapshot that is still being read, so use it only for
+pins you have verified are dead.
+.SH LICENSING NOTE
+Mounting is a read-only operation and is not subject to
+the producing-operation license gate: altmount never
+checks a license, and it never starts or extends an
+evaluation period.
+.SH METADATA LIMITATION
+A mounted tree is readable with standard tools, but it
+is not a complete metadata restore: ACLs, xattrs, and
+SELinux labels are not presented, and some timestamps
+are synthetic (see FILE VIEW). Do not claim that
+.B "rsync \-aHAX"
+from a mount reproduces the original system; for a full
+restore use
+.BR altrestore (1).
+.SH EXAMPLES
+Mount the newest snapshot of set
+.I debian12
+at
+.IR /mnt/inspect :
+.PP
+.RS
+altmount mount debian12 /mnt/inspect
+.RE
+.PP
+Mount one volume of an older snapshot, with a larger
+chunk cache:
+.PP
+.RS
+altmount mount debian12@20261025090000 /mnt/root \-\-volume lv-root \-\-cache-mb 256
+.RE
+.PP
+Build the mount index explicitly (after a catalog
+problem), then list and release pins:
+.PP
+.RS
+altmount prepare debian12
+.br
+altmount pins
+.br
+altmount release 9f2c1a4b7e5d0831
+.RE
+.SH SEE ALSO
+.BR altserver (1),
+.BR altroot (1),
+.BR altrestore (1),
+.BR altbackup (1)

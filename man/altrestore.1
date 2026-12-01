@@ -1,0 +1,91 @@
+.TH ALTRESTORE 1 "2026-10-26" "altroot 1.10.3" "User Commands"
+.SH NAME
+altrestore \- restore individual files and directories from an altserver file set
+.SH SYNOPSIS
+.B altrestore
+.IB name[@snapshot-id]
+.RI [ "path-prefix..." ]
+.RB [ \-\-to
+.IR dir ]
+.RB [ \-\-overwrite ]
+.I connection-flags
+.br
+.B altrestore \-h
+|
+.B \-V
+.SH DESCRIPTION
+.B altrestore
+restores entries of a file set created by
+.BR altbackup (1)
+from an
+.BR altserver (1).
+Appending
+.BI @ snapshot-id
+to the set name restores that snapshot instead of the latest
+(see
+.BR "altbackup snapshots" );
+every backup of a set keeps one immutable snapshot.
+.PP
+Entries restore to their original absolute paths, or re-rooted
+under
+.B \-\-to .
+Giving one or more
+.I path-prefix
+arguments restores only the entries under those original paths.
+.PP
+.B Existing files are never overwritten by default:
+each is skipped and reported individually, and a closing summary
+prints the restored / skipped (already exists) / failed counts.
+Only
+.B \-\-overwrite
+replaces existing files. Every file is assembled from its
+chunks into a temporary file and verified against its
+whole-file SHA-256 before it is moved into place, so a failed
+restore never leaves a partial file behind. Symlinks are
+recreated as links and never followed. Modes and timestamps
+are restored from the manifest; ownership is restored
+best-effort when running as root.
+.PP
+Restores are never blocked by licensing (like
+.B "altroot restore" ,
+getting data back takes precedence over any license state).
+.SH OPTIONS
+.TP
+.BI \-\-to " dir"
+Rebase the restore: entry
+.I /a/b
+lands at
+.IR dir/a/b .
+.TP
+.B \-\-overwrite
+Replace files that already exist at the destination.
+.TP
+.B \-\-server " url"
+The altserver address, e.g. https://host:8443. Required.
+.TP
+.BI \-\-token " token"
+Access token; or the
+.B ALTROOT_TOKEN
+environment variable.
+.TP
+.BI \-\-pin " sha256"
+Pin the server certificate's SHA-256 fingerprint.
+.TP
+.B \-\-insecure
+Do not verify the server certificate (not recommended).
+.TP
+.B \-y ", " \-\-yes
+Skip confirmation prompts.
+.TP
+.B \-h ", " \-\-help
+Show a short help text.
+.TP
+.B \-V ", " \-\-version
+Show version and licensing information.
+.SH EXIT STATUS
+0 when every selected entry was restored or skipped; 1 when at
+least one entry failed (the summary always prints).
+.SH SEE ALSO
+.BR altbackup (1),
+.BR altroot (1),
+.BR altserver (1)

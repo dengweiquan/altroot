@@ -1,0 +1,128 @@
+.TH ALTCLIENT 1 "2026-10-26" "altroot 1.10.3" "User Commands"
+.SH NAME
+altclient \- run altserver backup policies on this machine (scheduler + reporter)
+.SH SYNOPSIS
+.B altclient
+.B daemon
+.br
+.B altclient
+.B sync
+.br
+.B altclient
+.B backups
+.br
+.B altclient
+.B jobs
+.br
+.B altclient
+.B run
+.I PLAN
+.SH DESCRIPTION
+altclient is the policy execution agent for
+.BR altserver (1).
+The console binds backup policies to a registered client identity
+(set, set type, five-field cron schedule, timezone, parameters);
+altclient syncs those policies, runs them on its own scheduler in
+each policy's timezone, and reports every execution (success,
+failure, or skip with a reason) back to the server, where the
+console shows the network-wide history. The server never
+initiates a connection to a client: all traffic is client to
+server, and a short server outage is bridged by local queueing
+with retry after recovery.
+.PP
+File-set policies run fully with the in-repo backup engine (same
+chunking and commit protocol as
+.BR altbackup (1)).
+Whole-disk policies run fully with the extracted disk backup
+engine (same discovery, chunked upload, manifest and commit as
+.BR altroot (1)
+server-mode backup, without shelling out to an altroot binary).
+Disk policies carry no execution parameters (the server
+normalizes them to an empty object); the spool directory comes
+from the
+.I ALTROOT_SPOOL_DIR
+environment variable or the engine default, and scheduled runs
+always commit with force, producing a new snapshot per run.
+.SH COMMANDS
+.TP
+.B daemon
+Run the scheduler in the foreground. systemd runs this
+(Type=simple); see the
+.B Installation
+section. The daemon syncs on start and every
+.I SYNC_INTERVAL
+seconds, ticks every 30 seconds, and fires at most one run per
+policy per scheduled minute (deduped by policy and minute, so
+the repeated hour on a fall-back day fires once). Missed minutes
+stay missed (plain cron semantics); catch up with a console
+run-now or
+.B "altclient run".
+.TP
+.B sync
+Sync policies from the server once, and flush queued execution
+reports. A failed sync keeps the local cached policies.
+.TP
+.B backups
+List disk sets and file sets visible to this client identity in
+one view. When the server is unreachable, show the last cached
+listing with a note instead of failing.
+.TP
+.B jobs
+Show local policies and recent execution history (newest first),
+plus the pending-report queue length.
+.TP
+.B run \fIPLAN\fR
+Execute one policy now, by policy ID or set name (a set name
+matching several policies must be disambiguated by ID). Exit 0
+only on success. A manual run of a run-now policy satisfies that
+one-shot: the report carries run_now, and the daemon will not
+fire it again.
+.SH CONFIGURATION
+.B /etc/altroot/altclient.conf
+(shell-like KEY="value" lines):
+.TP
+.B SERVER_URL
+altserver address, e.g. https://172.16.1.14:8443 (required).
+.TP
+.B TOKEN
+The registered client's token from the console (required). The
+super token has no policies and is refused by the sync endpoint.
+.TP
+.B PIN
+Optional server certificate pin (leaf SHA-256 fingerprint). Empty
+means system roots, or a previously pinned value.
+.TP
+.B SYNC_INTERVAL
+Policy sync interval in seconds, at least 30, default 300.
+.TP
+.B STATE_DIR
+Local state directory (policy cache, execution history, pending
+reports); default /var/lib/altroot/altclient. It holds no
+secrets; the token lives only in the config file.
+.PP
+.B ALTCLIENT_CONFIG
+overrides the config path;
+.B ALTCLIENT_STATE_DIR
+overrides STATE_DIR (both mainly for tests).
+.SH INSTALLATION
+The client package installs altclient but does NOT enable it.
+Fill in /etc/altroot/altclient.conf (SERVER_URL, TOKEN), then:
+.PP
+.nf
+systemctl enable --now altclient
+.fi
+.PP
+The service runs as root (file-set backups read system paths)
+and waits up to 300 seconds for in-flight backups on stop.
+.SH LICENSING
+This client is open source under the Apache License 2.0;
+no license file is needed and there is no evaluation period.
+See
+.BR altroot (1)
+and
+.B LICENSING.md
+in the source distribution.
+.SH SEE ALSO
+.BR altroot (1),
+.BR altbackup (1),
+.BR altserver (1)

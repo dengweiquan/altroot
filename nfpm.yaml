@@ -1,0 +1,82 @@
+# nfpm 打包配置（客户端包 altroot）：一次打出 deb 和 rpm
+# 服务器端（altserver）是独立的商业产品，不在本仓库
+# 版本号从环境变量 VERSION 来（release workflow 里从 git tag 取）
+# 架构从环境变量 ARCH 来（amd64 / arm64，workflow 逐架构设置）；
+# 注意只能写 ${ARCH}：nfpm 不支持 shell 式 :- 默认值，原写法
+# ${ARCH:-amd64} 会静默落到打包机架构、与 ARCH 环境变量无关。
+name: altroot
+arch: ${ARCH}
+version: ${VERSION}
+release: 1
+maintainer: Deng Wei Quan
+description: LVM root filesystem clone tool, inspired by HP-UX DRD, plus setboot-style boot manager
+license: Apache-2.0
+homepage: https://github.com/dengweiquan/altroot
+
+contents:
+  - src: dist/altroot
+    dst: /usr/sbin/altroot
+    file_info: { mode: 0755 }
+  - src: dist/altboot
+    dst: /usr/sbin/altboot
+    file_info: { mode: 0755 }
+  - src: dist/altbackup
+    dst: /usr/sbin/altbackup
+    file_info: { mode: 0755 }
+  - src: dist/altrestore
+    dst: /usr/sbin/altrestore
+    file_info: { mode: 0755 }
+  - src: dist/altclient
+    dst: /usr/sbin/altclient
+    file_info: { mode: 0755 }
+  - src: packaging/altclient.service
+    dst: /lib/systemd/system/altclient.service
+    file_info: { mode: 0644 }
+  - src: etc/altroot.conf.example
+    dst: /etc/altroot/altroot.conf
+    type: config
+  - src: etc/altclient.conf.example
+    dst: /etc/altroot/altclient.conf
+    type: config
+  - src: man/altroot.1
+    dst: /usr/share/man/man1/altroot.1
+    file_info: { mode: 0644 }
+  - src: man/altboot.1
+    dst: /usr/share/man/man1/altboot.1
+    file_info: { mode: 0644 }
+  - src: man/altbackup.1
+    dst: /usr/share/man/man1/altbackup.1
+    file_info: { mode: 0644 }
+  - src: man/altrestore.1
+    dst: /usr/share/man/man1/altrestore.1
+    file_info: { mode: 0644 }
+  - src: man/altclient.1
+    dst: /usr/share/man/man1/altclient.1
+    file_info: { mode: 0644 }
+  - src: README.md
+    dst: /usr/share/doc/altroot/README.md
+  - src: LICENSE
+    dst: /usr/share/doc/altroot/LICENSE
+
+scripts:
+  postinstall: packaging/postinstall-client.sh
+
+overrides:
+  deb:
+    depends:
+      - bash
+      - lvm2
+      - rsync
+      - grub-common
+      - efibootmgr
+      - dosfstools
+      - gdisk
+  rpm:
+    depends:
+      - bash
+      - lvm2
+      - rsync
+      - grub2-common
+      - efibootmgr
+      - dosfstools
+      - gdisk

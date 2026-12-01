@@ -1,0 +1,23 @@
+# altroot 配置示例
+# 复制为 /etc/altroot/altroot.conf 后按需修改；留空的项使用自动探测的默认值。
+# （1.8 之前的旧路径 /etc/altroot.conf 仍会被读取——仅当新路径不存在时。）
+
+# root 所在的卷组名；留空则自动探测（lvs 查 / 的来源 LV 所属 VG）
+VG_NAME=""
+
+# 快照用的 LV 名（不存在则 create 时自动建）
+CLONE_LV="altroot-root"
+
+# 建 LV 时的大小（如 70G）；留空则与当前 / 同大小
+CLONE_SIZE=""
+
+# 快照临时挂载点
+MOUNT_POINT="/mnt/altroot"
+
+# GRUB 菜单里快照项的标题；留空则按本机系统自动生成，
+# 形如 "CentOS Linux 7 (Core) (altroot)"、"Debian GNU/Linux 12 (bookworm) (altroot)"
+GRUB_TITLE=""
+
+# 状态文件与日志
+STATE_FILE="/var/lib/altroot/altroot.state"
+LOG_FILE="/var/log/altroot.log"

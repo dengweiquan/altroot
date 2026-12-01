@@ -1,0 +1,208 @@
+.TH ALTBOOT 1 "2026-10-26" "altroot 1.10.3" "User Commands"
+.SH NAME
+altboot \- setboot-style manager for the primary, alternate and next boot targets
+.SH SYNOPSIS
+.B altboot
+.RB [ \-\-all ]
+.br
+.B altboot
+.BR \-p | \-a | \-\-next
+.I target
+.RB [ \-y ]
+.br
+.B altboot
+.B \-\-delete
+.IR "num|label"
+.RB [ \-y ]
+.br
+.B altboot
+.B cleanup
+.RB [ \-y ]
+.br
+.B altboot
+.B export
+.IR "file|\-"
+.br
+.B altboot
+.B import
+.IR "file|\-"
+.PP
+.B altboot
+.RB [ \-h | \-V ]
+.SH DESCRIPTION
+.B altboot
+chooses what the machine boots next, in the style of HP-UX
+.BR setboot (1M).
+A
+.I target
+is one of two kinds, and each kind is handled at its own layer:
+.TP
+.B "A disk"
+.RI ( /dev/sda )
+\(em the
+.B UEFI layer :
+the disk's firmware boot entry is moved within the NVRAM
+.B BootOrder
+.RB ( \-p :
+first;
+.BR \-a :
+second;
+.B \-\-next :
+the one-shot
+.BR BootNext ).
+On BIOS systems there is no firmware boot order to adjust, so disk
+switching is not available \(em the listing infers the likely system
+disk and notes that the disk order is decided by the BIOS setup.
+.TP
+.B "A GRUB menu entry title (or number)"
+\(em the
+.B GRUB layer :
+the default entry is set with
+.BR grub-set-default (8)-style
+saved-entry mechanics, which require
+.B GRUB_DEFAULT=saved
+in
+.IR /etc/default/grub .
+If that is not set, altboot asks first and then sets it and
+regenerates
+.I grub.cfg
+automatically.
+.B \-\-next
+at this layer affects only the next boot; the boot after that returns
+to the previous default automatically.
+.PP
+With no arguments,
+.B altboot
+prints the current settings: the disk from which the machine booted
+this time and the one selected for the next boot, followed by the
+firmware boot entries. It must be run as root for changes; listing
+works unprivileged only where firmware variables are readable.
+.SH OPTIONS
+.TP
+.B (no arguments)
+Show the boot settings. By default only
+.B disk boot entries
+are listed (each resolved through its ESP's PARTUUID to the disk
+device, e.g.
+.IR /dev/sdb );
+non-disk firmware entries (PXE, USB, UEFI shell, ...) are hidden.
+.TP
+.B \-\-all
+In the listing, also show the non-disk entries.
+.TP
+.BI "\-p " target
+Set the primary boot target: a disk device (UEFI layer), or a GRUB
+menu entry (GRUB layer) given by its title or by the number shown
+for it in the listing, e.g.
+.BR 1 .
+.TP
+.BI "\-a " target
+Set the alternate boot target: a disk device (UEFI layer: second in
+.BR BootOrder ).
+.TP
+.BI "\-\-next " target
+Affect only the next boot; the target takes the same two forms as
+for
+.BR \-p .
+The default (UEFI:
+.B BootOrder
+and the persistent GRUB default) is unchanged.
+.TP
+.BI "\-\-delete " "num|label"
+Delete one UEFI boot entry, by its number
+.RI ( 0004 )
+or its label. The entry the machine booted from this time
+.RB ( BootCurrent )
+is refused.
+.TP
+.B "\-y, \-\-yes"
+Skip the confirmation prompt.
+.TP
+.B "\-h, \-\-help"
+Show a short help text and exit.
+.TP
+.B "\-V, \-\-version"
+Show the version and exit.
+.SH SUBCOMMANDS
+.TP
+.B cleanup
+Preview and delete stale and duplicate UEFI boot entries, after a
+confirmation. An entry is
+.B stale
+if the PARTUUID it points to no longer exists on any attached disk,
+or the loader file it names is missing from that ESP. An entry is a
+.B duplicate
+if another entry points at the same disk and the same loader; among
+duplicates the one earliest in
+.B BootOrder
+is kept.
+.B BootCurrent
+is never deleted.
+.TP
+.BI "export " "file|\-"
+Export the disk boot entries as JSON to
+.I file
+.RB ( \-
+means standard output). Each entry records its label, the ESP's
+PARTUUID, the loader path and its relative order, so the set can be
+rebuilt on another machine (or the same machine after the entries
+were lost).
+.TP
+.BI "import " "file|\-"
+Recreate boot entries on this machine from an
+.B export
+file: entries are matched to attached disks by PARTUUID and recreated
+with their labels, loaders and relative order.
+.SH EXAMPLES
+.TP
+Make the clone disk the primary boot disk and reboot into it:
+.PP
+.RS
+.nf
+.B "altboot \-p /dev/sdb \-y"
+.B reboot
+.fi
+.RE
+.TP
+Boot the snapshot once, without changing the default:
+.PP
+.RS
+.nf
+.B "altboot \-\-next \(dqDebian GNU/Linux (altroot)\(dq"
+.B reboot
+.fi
+.RE
+.TP
+Boot a menu entry once, by its number in the listing (e.g. the
+rescue entry):
+.PP
+.RS
+.nf
+.B "altboot \-\-next 1"
+.B reboot
+.fi
+.RE
+.TP
+Clean up firmware entries left behind by removed test disks:
+.PP
+.RS
+.nf
+.B "altboot cleanup"
+.fi
+.RE
+.TP
+Back up the boot entries before a firmware update:
+.PP
+.RS
+.nf
+.B "altboot export /root/boot-entries.json"
+.fi
+.RE
+.SH FILES
+.TP
+.I /var/log/altboot.log
+Log file.
+.SH "SEE ALSO"
+.BR altroot (1),
+.BR altserver (1),
+.BR efibootmgr (8)

@@ -1,0 +1,31 @@
+[Unit]
+Description=altclient - altserver policy execution agent
+Documentation=https://github.com/dengweiquan/altroot/blob/main/docs/altserver-manual.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs as root: file-set backups read system paths, and the
+# machine-id / evaluation stamp live under /etc/altroot.
+# No DynamicUser for exactly that reason (contrast
+# altserver.service, which can run unprivileged).
+#
+# Deliberately NOT enabled by the package postinstall script:
+# fill in /etc/altroot/altclient.conf (SERVER_URL, TOKEN) first,
+# then: systemctl enable --now altclient
+ExecStart=/usr/sbin/altclient daemon
+StateDirectory=altroot/altclient
+StateDirectoryMode=0755
+Restart=on-failure
+RestartSec=10s
+# The daemon waits for in-flight backups on SIGTERM; a large
+# file-set backup may need minutes to finish uploading.
+TimeoutStopSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+# NOTE: no ProtectSystem/ProtectHome here, unlike altserver:
+# altclient must read arbitrary user paths for file-set backups.
+
+[Install]
+WantedBy=multi-user.target

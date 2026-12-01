@@ -1,0 +1,5 @@
+dist/
+dist-local/
+
+# licensed-edition build output (scripts/build-licensed.sh)
+dist-licensed/

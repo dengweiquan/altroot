@@ -1,0 +1,121 @@
+name: release
+
+# 打 tag 即发版：git tag v1.11.0 && git push origin v1.11.0
+# 只发开源客户端（六件套）：deb/rpm 各双架构 + 裸二进制 +
+# dist/current.json（供官网下载页消费的 manifest）。
+# 企业版服务端（altserver）与 clone --sync 不在本仓，不打包。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      # 双架构构建：amd64 与 arm64 各一份六件套，分别放 build/<arch>/
+      - name: build
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p "build/$arch"
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altroot" ./cmd/altroot
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altboot" ./cmd/altboot
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altbackup" ./cmd/altbackup
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altrestore" ./cmd/altrestore
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altclient" ./cmd/altclient
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "build/$arch/altmount" ./cmd/altmount
+          done
+
+      - name: install nfpm
+        run: |
+          VER=v2.48.0 # pinned: querying the latest release unauthenticated is rate-limited and flaky
+          curl -sfL "https://github.com/goreleaser/nfpm/releases/download/${VER}/nfpm_${VER#v}_Linux_x86_64.tar.gz" | tar xz -C /tmp
+          /tmp/nfpm --version
+
+      # 逐架构打包：nfpm 配置的 contents 路径写死 dist/，每轮先把
+      # 该架构的六件套拷进 dist/ 再打包；包名自带架构后缀
+      # （deb: amd64/arm64，rpm: x86_64/aarch64），两轮不互覆。
+      # ARCH 必须显式给出：nfpm 配置是 arch: ${ARCH}，写
+      # ${ARCH:-amd64} 会静默落到打包机架构（实测教训）。
+      - name: package
+        run: |
+          export VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            cp "build/$arch/altroot" "build/$arch/altboot" "build/$arch/altbackup" "build/$arch/altrestore" "build/$arch/altclient" "build/$arch/altmount" dist/
+            ARCH=$arch /tmp/nfpm package --config nfpm.yaml --packager deb --target dist/
+            ARCH=$arch /tmp/nfpm package --config nfpm.yaml --packager rpm --target dist/
+          done
+          ls -la dist/ build/amd64/
+
+      # 裸二进制资产：双架构十二件全发，资产名带架构后缀
+      # （altroot-amd64 / altroot-arm64 / …），免得两个架构的
+      # 同名二进制在 Release 里互相覆盖。包文件口径不变：
+      # deb/rpm 包名本就带架构。注意 dist/ 里还留着最后一轮
+      # 打包暂存的裸二进制，上传只取包文件、不要扫 dist/*。
+      - name: stage release assets
+        run: |
+          mkdir -p release-assets
+          for arch in amd64 arm64; do
+            for tool in altroot altboot altbackup altrestore altclient altmount; do
+              cp "build/$arch/$tool" "release-assets/$tool-$arch"
+            done
+          done
+          ls -la release-assets/
+
+      # 官网下载页用的 manifest：版本 + 每个包的文件名、格式、
+      # 架构、大小、SHA-256 与 GitHub 资产下载地址。官网的
+      # dist/current.json 由发版流程从 Release 生成（见规划 §9.5），
+      # 本文件是同一份数据，随 Release 一起发，便于核对。
+      - name: generate current.json
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          pkgs = []
+          for name in sorted(os.listdir("dist")):
+              if not (name.endswith(".deb") or name.endswith(".rpm")):
+                  continue
+              path = os.path.join("dist", name)
+              fmt = "deb" if name.endswith(".deb") else "rpm"
+              arch = "amd64" if "_amd64." in name else \
+                     "arm64" if "_arm64." in name else \
+                     "x86_64" if ".x86_64." in name else "aarch64"
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              pkgs.append({
+                  "filename": name,
+                  "format": fmt,
+                  "arch": arch,
+                  "size": os.path.getsize(path),
+                  "sha256": h.hexdigest(),
+                  "url": f"https://github.com/{os.environ['REPO']}/releases/download/{tag}/{name}",
+              })
+          with open("dist/current.json", "w") as f:
+              json.dump({"version": version, "packages": pkgs}, f, indent=2)
+              f.write("\n")
+          print(open("dist/current.json").read())
+          EOF
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.deb
+            dist/*.rpm
+            dist/current.json
+            release-assets/*
+          generate_release_notes: true
