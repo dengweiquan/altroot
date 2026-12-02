@@ -72,7 +72,7 @@ func cmdJobs(cfg *config) {
 		run.Die("读取本地状态失败: %v", err)
 	}
 	if len(st.Policies) == 0 && len(st.History) == 0 {
-		fmt.Println("本机暂无策略与执行史（先启动 daemon 或执行 altclient sync 同步策略）")
+		fmt.Println("本机暂无策略与执行史（先启动 daemon 或执行 altclient -u 同步策略）")
 		return
 	}
 	fmt.Printf("本机策略（%d 个）:\n", len(st.Policies))
@@ -139,7 +139,7 @@ func cmdRun(cfg *config, arg string) {
 		}
 	}
 	if p == nil {
-		run.Die("找不到策略 %q（用 altclient jobs 看本机策略）", arg)
+		run.Die("找不到策略 %q（用 altclient -j 看本机策略）", arg)
 	}
 	runNow := p.RunNow
 	started := time.Now()

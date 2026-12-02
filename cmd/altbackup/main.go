@@ -5,86 +5,35 @@
 // uploaded, and a
 // manifest (internal/backup, format 2) ties the set together.
 // The restore half is altrestore.
-//
-//	altbackup <name> <path...>   back up paths as file set <name>
-//	altbackup list               list this client's file sets
-//	altbackup files <name>       list a set's entries
-//	altbackup rm <name>          delete a file set (chunks go to GC)
-//
-// Connection flags mirror altroot backup's exactly (--server,
-// --token/ALTROOT_TOKEN, --pin, --insecure), as do the TLS
-// fingerprint rules (internal/netcli).
 package main
 
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/dengweiquan/altroot/internal/backup"
 	"github.com/dengweiquan/altroot/internal/chunk"
+	"github.com/dengweiquan/altroot/internal/cliopt"
 	"github.com/dengweiquan/altroot/internal/filestore"
 	"github.com/dengweiquan/altroot/internal/license"
 	"github.com/dengweiquan/altroot/internal/netcli"
 	"github.com/dengweiquan/altroot/internal/run"
 )
 
-const version = "1.11.0"
+const version = "1.12.0"
 
 func usage() {
-	if run.English {
-		fmt.Print(`Usage: altbackup <name> <path...> [flags] | altbackup <command>
-  <name> <path...>  Back up files/directories as file set <name>
-                    (files are chunked; only chunks the server lacks
-                    are uploaded — rerunning a backup is incremental)
-  --exclude <pat>   Exclude paths matching <pat> (repeatable; matched
-                    against the full path or any trailing portion)
-  --no-compress     Store chunks uncompressed (default: per-chunk gzip)
-  --force           Overwrite an existing set of the same name
-Commands:
-  list              List this client's file sets on the server
-  files <name>      List a file set's entries
-  snapshots <name>  List a set's snapshots (every backup keeps one;
-                    the set name itself is the latest)
-  rm <name>         Delete a file set (its chunks are GC'd later)
-  rm <name>@<id>    Delete only that snapshot of the set
-Connection (same as altroot backup):
-  --server <url>    altserver address, e.g. https://host:8443 (required)
-  --token <tok>     Access token (or env ALTROOT_TOKEN)
-  --pin <sha256>    Pin the server certificate fingerprint
-  --insecure        Do not verify the server certificate (not recommended)
-  -y, --yes         Skip confirmations
-  -h, --help        Show this help
-  -V, --version     Show version
-
-Note: a set literally named list/files/snapshots/rm cannot be created (the
-words are reserved for the commands above).
-`)
-		return
-	}
-	fmt.Print(`用法: altbackup <集名> <路径...> [选项] | altbackup <子命令>
-  <集名> <路径...>  把文件/目录备份为文件集（内容分块，只上传服务器
-                    缺的块；重复备份同一集即增量备份）
-  --exclude <模式>  排除匹配的路径（可重复；按完整路径或任一尾部匹配）
-  --no-compress     块不压缩存储（默认逐块 gzip）
-  --force           覆盖同名文件集
-子命令:
-  list              列出本客户端在服务器上的文件集
-  files <集名>      列出文件集内的条目
-  snapshots <集名>  列出集的全部快照（每次备份留一份，集名即最新）
-  rm <集名>         删除文件集（其块由服务器 gc 回收）
-  rm <集名>@<快照>  只删该集的这一个快照
-连接（与 altroot backup 完全一致）:
-  --server <url>    altserver 地址，如 https://host:8443（必填）
-  --token <令牌>    访问令牌（或环境变量 ALTROOT_TOKEN）
-  --pin <sha256>    钉住服务器证书指纹
-  --insecure        不校验服务器证书（不建议）
-  -y, --yes         跳过二次确认
-  -h, --help        显示本帮助
-  -V, --version     显示版本
-
-注: 集名不能用 list/files/snapshots/rm（保留给子命令）。
+	fmt.Print(`Usage: altbackup -s URL -n NAME [-x PATTERN]... [-Cfiy] PATH...
+  altbackup -s URL -l [-n NAME]
+  altbackup -s URL -e -n NAME
+  altbackup -s URL -r -n NAME [-S ID] [-y]
+  -l lists sets, or snapshots with -n. -e lists entries. -r deletes.
+  -x excludes paths; -C disables compression; -f replaces an existing set.
+  -t TOKEN (or ALTROOT_TOKEN); -P SHA256 pins the certificate.
+  -i allows HTTP or unverified TLS; -y skips confirmations.
+  -n 指定文件集名；-l 列集或集快照；-e 列条目；-r 删除。
+  -h, --help   Show help.  -V   Show version.
 `)
 }
 
@@ -93,67 +42,37 @@ type flags struct {
 	insecure, yes      bool
 	force, noCompress  bool
 	excludes           []string
-	pos                []string
 }
 
-func parseFlags(args []string) flags {
-	var f flags
-	next := func(i *int, flag string) string {
-		if *i+1 >= len(args) {
-			run.Die("%s 缺参数", flag)
-		}
-		*i++
-		return args[*i]
-	}
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--server":
-			f.server = next(&i, "--server")
-		case "--token":
-			f.token = next(&i, "--token")
-		case "--pin":
-			f.pin = next(&i, "--pin")
-		case "--exclude":
-			f.excludes = append(f.excludes, next(&i, "--exclude"))
-		case "--insecure":
-			f.insecure = true
-		case "--force":
-			f.force = true
-		case "--no-compress":
-			f.noCompress = true
-		case "-y", "--yes":
-			f.yes = true
-		case "-h", "--help":
-			usage()
-			os.Exit(0)
-		case "-V", "--version":
-			run.PrintVersion("altbackup", version)
-			os.Exit(0)
-		default:
-			if strings.HasPrefix(args[i], "-") {
-				run.Die("未知参数 %s（用 -h 看帮助）", args[i])
-			}
-			f.pos = append(f.pos, args[i])
+var cliSpec = cliopt.Spec{Command: "altbackup", ShortHelp: true,
+	Arity: map[rune]int{'h': 0, 'V': 0, 's': 1, 't': 1, 'P': 1, 'i': 0, 'y': 0, 'n': 1, 'S': 1, 'x': 1, 'C': 0, 'f': 0, 'l': 0, 'e': 0, 'r': 0}, Repeat: map[rune]bool{'x': true},
+}
+
+func fileArgs(argv []string) (cliopt.Result, error) {
+	if len(argv) > 0 {
+		if hint := map[string]string{"list": "-l", "snapshots": "-l -n NAME", "files": "-e -n NAME", "rm": "-r -n NAME [-S ID]"}[argv[0]]; hint != "" {
+			return cliopt.Result{}, fmt.Errorf("use altbackup -s URL %s", hint)
 		}
 	}
-	if f.yes || os.Getenv("ALTROOT_YES") == "1" {
-		f.yes = true
+	args, err := cliSpec.Scan(argv)
+	if err != nil {
+		return args, fmt.Errorf("%w; use altbackup -h for the new syntax", err)
 	}
-	return f
+	return args, nil
 }
 
 // dial applies the shared connection rules (token required,
 // from flag or ALTROOT_TOKEN).
 func (f flags) dial() *netcli.Client {
 	if f.server == "" {
-		run.Die("必须指定 --server（altserver 地址）")
+		run.Die("必须指定 -s（altserver 地址）")
 	}
 	tok := f.token
 	if tok == "" {
 		tok = os.Getenv("ALTROOT_TOKEN")
 	}
 	if tok == "" {
-		run.Die("需要访问令牌：--token 或环境变量 ALTROOT_TOKEN")
+		run.Die("需要访问令牌：-t 或环境变量 ALTROOT_TOKEN")
 	}
 	cli, err := netcli.Dial(f.server, tok, f.pin, f.insecure, f.yes)
 	if err != nil {
@@ -163,35 +82,58 @@ func (f flags) dial() *netcli.Client {
 }
 
 func main() {
-	run.InitLog("/var/log/altbackup.log")
-	f := parseFlags(os.Args[1:])
-	if len(f.pos) == 0 {
-		usage()
-		os.Exit(1)
+	args, err := fileArgs(os.Args[1:])
+	if err != nil {
+		run.Die("%v", err)
 	}
-	switch f.pos[0] {
-	case "list":
+	if args.Has('h') || args.Has('V') {
+		if len(args.Options) != 1 || len(args.Operands) != 0 {
+			run.Die("Use -h or -V on its own")
+		}
+		if args.Has('h') {
+			usage()
+		} else {
+			run.PrintVersion("altbackup", version)
+		}
+		return
+	}
+	value := func(r rune) string { s, _ := args.One(r); return s }
+	f := flags{server: value('s'), token: value('t'), pin: value('P'), insecure: args.Has('i'), yes: args.Has('y') || os.Getenv("ALTROOT_YES") == "1"}
+	name, snapshot := value('n'), value('S')
+	actions := 0
+	for _, r := range "ler" {
+		if args.Has(r) {
+			actions++
+		}
+	}
+	if (name == "" && (!args.Has('l') || args.Has('n'))) || actions > 1 || (actions == 0 && len(args.Operands) == 0) || (actions > 0 && len(args.Operands) > 0) {
+		run.Die("用法: altbackup -s URL -n NAME PATH...；列表、查看或删除请用 -h 查询新写法")
+	}
+	if actions > 0 && (args.Has('x') || args.Has('C') || args.Has('f')) {
+		run.Die("-x、-C 和 -f 仅用于备份")
+	}
+	if args.Has('S') && (!args.Has('r') || !backup.ValidSnapshotID(snapshot)) {
+		run.Die("-S 需要有效快照 ID，且仅用于 -r")
+	}
+	if name != "" && !backup.ValidName(name) {
+		run.Die("文件集名不合法: %q", name)
+	}
+	if f.server == "" {
+		run.Die("必须指定 -s URL")
+	}
+	run.InitLog("/var/log/altbackup.log")
+	switch {
+	case args.Has('l') && name == "":
 		cmdList(f)
-	case "files":
-		if len(f.pos) != 2 {
-			run.Die("用法: altbackup files <集名>")
-		}
-		cmdFiles(f, f.pos[1])
-	case "snapshots":
-		if len(f.pos) != 2 {
-			run.Die("用法: altbackup snapshots <集名>")
-		}
-		cmdSnapshots(f, f.pos[1])
-	case "rm":
-		if len(f.pos) != 2 {
-			run.Die("用法: altbackup rm <集名> 或 altbackup rm <集名>@<快照 ID>")
-		}
-		cmdRm(f, f.pos[1])
+	case args.Has('l'):
+		cmdSnapshots(f, name)
+	case args.Has('e'):
+		cmdFiles(f, name)
+	case args.Has('r'):
+		cmdRm(f, name, snapshot)
 	default:
-		if len(f.pos) < 2 {
-			run.Die("用法: altbackup <集名> <路径...>（用 -h 看帮助）")
-		}
-		cmdBackup(f, f.pos[0], f.pos[1:])
+		f.force, f.noCompress, f.excludes = args.Has('f'), args.Has('C'), args.All('x')
+		cmdBackup(f, name, args.Operands)
 	}
 }
 
@@ -273,19 +215,9 @@ func cmdSnapshots(f flags, name string) {
 	}
 }
 
-func cmdRm(f flags, nameArg string) {
-	// rm <name>@<snapshot> deletes a single snapshot; the set
-	// name itself never contains @ (ValidName forbids it), so
-	// the split is unambiguous.
-	name, snap, hasSnap := strings.Cut(nameArg, "@")
-	if !backup.ValidName(name) {
-		run.Die("文件集名不合法: %q", name)
-	}
-	if hasSnap && !backup.ValidSnapshotID(snap) {
-		run.Die("快照 ID 不合法: %q", snap)
-	}
+func cmdRm(f flags, name, snap string) {
 	cli := f.dial()
-	if hasSnap {
+	if snap != "" {
 		if !f.yes && !run.Confirm("ALTROOT_YES", fmt.Sprintf(run.Tr("删除服务器上文件集 %q 的快照 %q？（其余快照保留）"), name, snap)) {
 			run.Die("已取消")
 		}

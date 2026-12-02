@@ -41,7 +41,7 @@ type srvClient struct {
 	// name the snapshot explicitly instead.
 	snapshot string
 	// spoolDir, when non-empty, overrides where chunked payloads
-	// spool: chunk stored forms on backup (--spool-dir) and the
+	// spool: chunk stored forms on backup (-o) and the
 	// reassembled stream on restore. cmdBackup and cmdRestore
 	// set it from the flags before any payload moves; empty
 	// means ALTROOT_SPOOL_DIR or the payload cache dir.
@@ -316,7 +316,7 @@ func checkRestoreSpoolSpace(payloadFile, dir string, need, avail uint64) error {
 	if need <= avail {
 		return nil
 	}
-	return fmt.Errorf("spool 空间不足：恢复卷 %s 预计需要约 %s，spool 目录 %s 可用 %s；请用 --spool-dir 或环境变量 ALTROOT_SPOOL_DIR 把 spool 改到空间充足的目录",
+	return fmt.Errorf("spool 空间不足：恢复卷 %s 预计需要约 %s，spool 目录 %s 可用 %s；请用 -o 或环境变量 ALTROOT_SPOOL_DIR 把 spool 改到空间充足的目录",
 		payloadFile, diskbackup.Human(need), dir, diskbackup.Human(avail))
 }
 
@@ -529,7 +529,7 @@ func (c *srvClient) extract(name string, fi backup.FileInfo, dstDir string, plai
 
 // extractChunked reassembles a chunked payload's tar stream from
 // the chunk store into a local temp file in the spool directory
-// (--spool-dir, ALTROOT_SPOOL_DIR, or the payload cache dir;
+// (-o, ALTROOT_SPOOL_DIR, or the payload cache dir;
 // refused up front when the spool cannot hold the stream),
 // verifies the whole stream against the manifest (size +
 // SHA-256), and only then extracts it — a missing or corrupt
@@ -602,92 +602,37 @@ func dialServer(serverURL, token, pin string, insecure, assumeYes bool) (*srvCli
 
 // ---------- commands ----------
 
+// netFlags is the connection and naming half of an Options, read by
+// the server client and the local store paths. Parse has already
+// decided which fields the action takes (including exactly one of
+// -s and -d); the rule that a server connection needs a token is
+// collected by resolveToken, still before anything is dialed.
 type netFlags struct {
 	server, token, name, pin string
-	to, from                 string // local backup directory (--to writes, --from reads)
+	to, from                 string // -d: local backup directory (writes/reads)
 	force, yes, insecure     bool
-	snapshotsOf              string // backups --snapshots NAME: list a set's snapshots
-	snapshot                 string // restore/rm-backup --snapshot ID (phase 3)
-	spoolDir                 string // backup/restore --spool-dir DIR: chunked-payload spool override
+	snapshotsOf              string // -l -n NAME: list a set's snapshots
+	snapshot                 string // -S ID: one snapshot of a server set
+	spoolDir                 string // -o DIR: chunked-payload spool override
 }
 
-func parseNetFlags(args []string, withName bool) netFlags {
-	var f netFlags
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--server":
-			if i+1 < len(args) {
-				i++
-				f.server = args[i]
-			}
-		case "--name":
-			if i+1 < len(args) {
-				i++
-				f.name = args[i]
-			}
-		case "--token":
-			if i+1 < len(args) {
-				i++
-				f.token = args[i]
-			}
-		case "--pin":
-			if i+1 < len(args) {
-				i++
-				f.pin = args[i]
-			}
-		case "--to":
-			if i+1 < len(args) {
-				i++
-				f.to = args[i]
-			}
-		case "--snapshots":
-			if i+1 < len(args) {
-				i++
-				f.snapshotsOf = args[i]
-			}
-		case "--snapshot":
-			if i+1 < len(args) {
-				i++
-				f.snapshot = args[i]
-			}
-		case "--spool-dir":
-			if i+1 < len(args) {
-				i++
-				f.spoolDir = args[i]
-			}
-		case "--force":
-			f.force = true
-		case "--insecure":
-			f.insecure = true
-		case "-y":
-			f.yes = true
-		default:
-			run.Die("未知参数: %s", args[i])
-		}
+func netFlagsOf(o Options) netFlags {
+	return netFlags{
+		server: o.Server, token: o.Token, name: o.Name, pin: o.Pin,
+		to: o.Dir, from: o.Dir, force: o.Force, yes: o.Yes || os.Getenv("ALTROOT_YES") == "1", insecure: o.Insecure,
+		snapshot: o.SnapID, spoolDir: o.Spool,
 	}
-	if f.yes || os.Getenv("ALTROOT_YES") == "1" {
-		f.yes = true
+}
+
+// resolveToken applies the server token rule: -t, else the
+// ALTROOT_TOKEN environment variable, else a refusal naming both.
+func (f *netFlags) resolveToken() {
+	if f.token == "" {
+		f.token = os.Getenv("ALTROOT_TOKEN")
 	}
-	// Destination: exactly one of --server (network) and --to
-	// (local directory). The token rules apply to the server only.
-	if f.to != "" && f.server != "" {
-		run.Die("--server 与 --to 不能同时指定")
+	if f.token == "" {
+		run.Die("需要访问令牌：-t TOKEN 或环境变量 ALTROOT_TOKEN")
 	}
-	if f.to == "" {
-		if f.server == "" {
-			run.Die("必须指定备份目标：--server URL 或 --to 本地目录")
-		}
-		if f.token == "" {
-			f.token = os.Getenv("ALTROOT_TOKEN")
-		}
-		if f.token == "" {
-			run.Die("需要访问令牌：--token 或环境变量 ALTROOT_TOKEN")
-		}
-	}
-	if withName && f.name == "" {
-		run.Die("必须指定 --name")
-	}
-	return f
 }
 
 func (f netFlags) dial() *srvClient {
@@ -804,9 +749,12 @@ func pickText(local bool, server, localForm string) string {
 	return server
 }
 
-func cmdBackup(args []string) {
+func cmdBackup(o Options) {
 	run.NeedRoot()
-	f := parseNetFlags(args, false)
+	f := netFlagsOf(o)
+	if f.server != "" {
+		f.resolveToken()
+	}
 	src, err := diskbackup.Discover("auto")
 	if err != nil {
 		run.Die("%v", err)
@@ -865,7 +813,7 @@ func cmdBackupLocal(f netFlags, src diskbackup.Source, name, host string, items 
 	if existing, err := store.list(); err == nil {
 		for _, b := range existing {
 			if b.Name == name && !f.force {
-				run.Die("本地目录中已存在同名备份 %q（覆盖请加 --force）", name)
+				run.Die("本地目录中已存在同名备份 %q（覆盖请加 -f）", name)
 			}
 		}
 	}
@@ -920,8 +868,12 @@ func cmdBackupLocal(f netFlags, src diskbackup.Source, name, host string, items 
 		name, diskbackup.Human(uint64(man.TotalSize())), time.Since(start).Round(time.Second))
 }
 
-func cmdBackups(args []string) {
-	f := parseNetFlags(args, false)
+func cmdBackups(o Options) {
+	f := netFlagsOf(o)
+	f.snapshotsOf = f.name
+	if f.server != "" {
+		f.resolveToken()
+	}
 	if f.snapshotsOf != "" {
 		// Set snapshots (phase 3) are a server-side concept;
 		// local-directory sets hold a single state.
@@ -981,8 +933,11 @@ func cmdBackups(args []string) {
 	}
 }
 
-func cmdRmBackup(args []string) {
-	f := parseNetFlags(args, true)
+func cmdRmBackup(o Options) {
+	f := netFlagsOf(o)
+	if f.server != "" {
+		f.resolveToken()
+	}
 	if f.snapshot != "" && !backup.ValidSnapshotID(f.snapshot) {
 		run.Die("快照 ID 不合法: %q", f.snapshot)
 	}

@@ -312,7 +312,7 @@ func Mount(mountpoint string, root *Node, m *Metrics, logf func(string, ...any))
 	opts := &fs.Options{
 		MountOptions: fuse.MountOptions{
 			DirectMountStrict: true,
-			DirectMountFlags:  uintptr(syscall.MS_RDONLY | syscall.MS_NOSUID | syscall.MS_NODEV | syscall.MS_NOEXEC),
+			DirectMountFlags:  mountFlags,
 			FsName:            "altmount",
 		},
 	}

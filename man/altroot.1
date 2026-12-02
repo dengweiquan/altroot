@@ -3,90 +3,28 @@
 altroot \- clone the running system disk to another disk, keep a snapshot on a same-disk LV, or back the system up to a network server or a local directory
 .SH SYNOPSIS
 .B altroot
-.B clone
-.B \-t
-.I /dev/sdX
-.RB [ \-\-vg\-name
-.IR NAME ]
-.RB [ \-\-boot\-mode= \fIauto\fR|\fIuefi\fR|\fIbios\fR ]
-.RB [ \-\-lv\-size
-.IR "LV=SIZE" ]...
-.RB [ \-y ]
+.RI "\-c [\-uy] [\-g VG] [\-B MODE] [\-L LV SIZE]... DEV"
 .br
 .B altroot
-.B clone
-.B \-t
-.I /dev/sdX
-.B \-\-sync
-.RB [ \-\-vg\-name
-.IR NAME ]
-.RB [ \-y ]
-.PP
-.B altroot
-.B snapshot
-.B create
-.RB [ \-\-with\-var ]
+.RI "\-C [\-wy] | \-U | \-q | \-a | \-A | \-x | \-I"
 .br
 .B altroot
-.B snapshot
-.BR sync | status
+.RI "{\-m|\-M} [DIR]"
 .br
 .B altroot
-.B snapshot
-.B mount
-.RI [ DIR ]
+.RI "\-b {\-s URL|\-d DIR} [\-n NAME] [\-f] [\-o DIR]"
 .br
 .B altroot
-.B snapshot
-.B unmount
-.RI [ DIR ]
+.RI "\-l {\-s URL|\-d DIR} [\-n NAME]"
 .br
 .B altroot
-.B snapshot
-.BR activate | deactivate | remove
-.PP
-.B altroot
-.B backup
-.B \-\-server
-.I URL
-.RB [ \-\-name
-.IR NAME ]
-.RB [ \-\-force ]
+.RI "\-r {\-s URL|\-d DIR} \-n NAME [\-S ID]"
 .br
 .B altroot
-.B backups
-.B \-\-server
-.I URL
-.RB [ \-\-snapshots
-.IR NAME ]
+.RI "\-R {\-s URL|\-d DIR} \-n NAME [\-S ID] [\-g VG] [\-B MODE] [\-L LV SIZE]... [\-o DIR] DEV"
 .br
 .B altroot
-.B rm-backup
-.B \-\-server
-.I URL
-.B \-\-name
-.I NAME
-.RB [ \-\-snapshot
-.IR ID ]
-.br
-.B altroot
-.B restore
-.B \-\-server
-.I URL
-.B \-\-name
-.I NAME
-.I /dev/sdX
-.RB [ \-\-vg\-name
-.IR NAME ]
-.RB [ \-\-boot\-mode
-.IR MODE ]
-.RB [ \-\-lv\-size
-.IR "LV=SIZE" ]...
-.RB [ \-\-snapshot
-.IR ID ]
-.PP
-.B altroot
-.RB [ \-h | \-V ]
+.RI "\-h | \-V"
 .SH DESCRIPTION
 .B altroot
 is a whole-disk cloning tool for Linux, inspired by HP-UX DRD
@@ -94,8 +32,8 @@ is a whole-disk cloning tool for Linux, inspired by HP-UX DRD
 .TP
 .B Whole-disk clone
 With the
-.B clone
-subcommand and a target disk device, the running system
+.B \-c
+option and a target disk device, the running system
 disk is cloned onto that disk as an independently bootable copy: fresh
 partition table, new filesystem UUIDs, new VG name, rewritten
 .IR fstab ,
@@ -107,26 +45,25 @@ below for the sizing and layout rules.
 Inside the volume group (VG) that holds the root filesystem, a dedicated
 LV is maintained as a snapshot of
 .IR / ,
-via the
-.B snapshot
-subcommand group:
-.BR "snapshot create" ,
-.BR "snapshot sync" ,
-.BR "snapshot status" ,
-.BR "snapshot mount" ,
-.BR "snapshot unmount" ,
-.BR "snapshot activate" ,
-.BR "snapshot deactivate" ,
-.BR "snapshot remove" .
+using
+.BR \-C ,
+.BR \-U ,
+.BR \-q ,
+.BR \-m ,
+.BR \-M ,
+.BR \-a ,
+.BR \-A ,
+and
+.BR \-x .
 .TP
 .B Network backup
 The running system is packed and uploaded to an
 .BR altserver (1)
 (see
-.BR backup ,
-.BR backups ,
-.BR rm-backup ,
-.BR restore ).
+.BR \-b ,
+.BR \-l ,
+.BR \-r ,
+.BR \-R ).
 A restore writes a backup back onto a target disk, which is wiped.
 .PP
 All operations that destroy data print a plan first and ask for
@@ -146,27 +83,24 @@ a BIOS boot partition); the clone target is always GPT.
 .SH SUBCOMMANDS
 .SS "Whole-disk clone"
 .TP
-.BI "altroot clone \-t /dev/sdX " "[options]"
+.BI "altroot \-c " "[options]"
 Clone the current system disk to the target disk
 .I /dev/sdX
-(an independently bootable copy). The target disk is given with
-.BR \-t / \-\-target ;
-a positional target is no longer accepted. The target is validated first (it
-must be a disk device; a mounted partition on it aborts the run), the
+(an independently bootable copy). Put the target device after all
+options. The target is validated first (it must be a disk device; a mounted partition on it aborts the run), the
 size plan is printed, and only after confirmation is the target wiped.
 Options:
-.BR \-t ,
-.BR \-\-target ,
-.BR \-\-vg\-name ,
-.BR \-\-boot\-mode ,
-.BR \-\-lv\-size ,
+.BR \-c ,
+.BR \-g ,
+.BR \-B ,
+.BR \-L ,
 .BR \-y ;
 see
 .B OPTIONS
 and
 .BR "WHOLE-DISK CLONE SEMANTICS" .
 .TP
-.BI "altroot clone \-t /dev/sdX \-\-sync " "[options]"
+.BI "altroot \-c \-u " "[options]"
 Incrementally re-sync an existing clone on the target disk to
 the current state of this system, transferring only changed
 files (rsync at file level). A full clone leaves a fingerprint
@@ -189,12 +123,12 @@ with
 while any failure keeps them all. Swap content is not synced;
 the ESP and NVRAM are untouched. LVM layouts only (partition
 layouts are refused), and
-.B \-\-sync
+.B \-u
 is mutually exclusive with
-.BR \-\-lv\-size .
+.BR \-L .
 .SS "Snapshot"
 .TP
-.B "altroot snapshot create [--with-var]"
+.B "altroot \-C [\-w]"
 Create the snapshot: create the LV, copy
 .I /
 in full, rewrite the snapshot's
@@ -211,49 +145,49 @@ and
 .I /boot
 keep pointing at the original LVs inside the snapshot (they are shared).
 With
-.BR \-\-with\-var ,
+.BR \-w ,
 .I /var
 is cloned as a second LV when it is a separate LV in the same VG.
 .TP
-.B "altroot snapshot sync"
+.B "altroot \-U"
 Incrementally sync the snapshot to the current state of the source.
 .TP
-.B "altroot snapshot status"
+.B "altroot \-q"
 Show the snapshot status (existence, size, last sync, mount state).
 .TP
-.BI "altroot snapshot mount " "[DIR]"
+.BI "altroot \-m " "[DIR]"
 Mount the snapshot at
 .I DIR
 (default: the configured mount point) so its contents can be
 inspected. A
-.B \-\-with\-var
+.B \-w
 snapshot's
 .I /var
 LV is mounted below it. Mounting an already-mounted snapshot is a no-op.
 .TP
-.BI "altroot snapshot unmount " "[DIR]"
+.BI "altroot \-M " "[DIR]"
 Unmount a snapshot previously mounted with
 .BR "snapshot mount" .
 A busy mount is reported as an error; it is never forced.
 .TP
-.B "altroot snapshot activate"
+.B "altroot \-a"
 Point the GRUB default boot entry at the snapshot (takes effect on
 reboot; confirmation required). This changes the GRUB layer only, not
 UEFI settings.
 .TP
-.B "altroot snapshot deactivate"
+.B "altroot \-A"
 Point the GRUB default boot entry back at the original system.
 .TP
-.B "altroot snapshot remove"
+.B "altroot \-x"
 Delete the snapshot: its LV (and the
 .I /var
 LV, if any), the GRUB menu entry and the state records
 (confirmation required).
 .SS "Network backup"
 .TP
-.BI "altroot backup \-\-server " "URL [--name NAME] [--force] [--spool\-dir DIR]"
+.BI "altroot \-b \-s " "URL [\-n NAME] [\-f] [\-o DIR]"
 .br
-.BI "altroot backup \-\-to " "DIR [--name NAME] [--force]"
+.BI "altroot \-b \-d " "DIR [\-n NAME] [\-f]"
 Pack the current system and upload it to the
 .BR altserver (1)
 at
@@ -275,18 +209,18 @@ content-defined chunks and only the chunks the server lacks are
 uploaded, each stored gzip-compressed in the client's chunk pool;
 the manifest records each payload's chunk sequence and the
 whole-stream SHA-256. A local-directory backup
-.RB ( \-\-to )
+.RB ( \-d )
 keeps the single-file
 .I .tar.gz
 payload format unchanged. If
-.B \-\-name
+.B \-n
 is omitted, the name defaults to
 .IB hostname - YYYYMMDD - HHMMSS
 (local time). Uploads land in a server-side staging area; the server
 verifies every file's SHA-256 at commit time, and only then does the
 backup exist \(em partial uploads never count. Reusing an existing
 name is refused unless
-.B \-\-force
+.B \-f
 is given. Files that change while being packed are skipped with a
 notice (the tar exit status for changed files is logged as a warning,
 not a failure).
@@ -299,7 +233,7 @@ refuses to start, with an actionable error, when the spool
 filesystem cannot hold it. The spool directory defaults to
 .I /var/tmp/altroot-restore
 and can be overridden with
-.B \-\-spool\-dir
+.B \-o
 .I DIR
 or the
 .B ALTROOT_SPOOL_DIR
@@ -307,19 +241,19 @@ environment variable \(em the fix for a small separate
 .I /var
 filesystem.
 .TP
-.BI "altroot backups \-\-server " URL
+.BI "altroot \-l \-s " URL
 List the backups stored on the server. With
-.BI \-\-snapshots " NAME"
+.BI \-n " NAME"
 list that backup's set snapshots instead (see
 .IR "Set snapshots"
 below).
 .TP
-.BI "altroot rm-backup \-\-server " "URL \-\-name NAME"
+.BI "altroot \-r \-s " "URL \-n NAME"
 Delete a backup from the server. With
-.BI \-\-snapshot " ID"
+.BI \-S " ID"
 delete only that one snapshot of the set.
 .TP
-.BI "altroot restore \-\-server " "URL \-\-name NAME /dev/sdX [options]"
+.BI "altroot \-R \-s " "URL \-n NAME /dev/sdX [options]"
 Restore a backup onto the target disk
 .IR /dev/sdX .
 The target is wiped. The restore follows the same layout, sizing and
@@ -335,7 +269,7 @@ when the spool filesystem cannot hold it. The spool directory
 defaults to
 .I /var/tmp/altroot-restore
 and can be overridden with
-.BR \-\-spool\-dir
+.BR \-o
 .I DIR
 or the
 .B ALTROOT_SPOOL_DIR
@@ -345,12 +279,12 @@ filesystem). Sets written
 in the chunked format can only be restored by a client that
 understands it; blob-format sets restore with any client. The VG name defaults to the one
 recorded in the backup and can be overridden with
-.BR \-\-vg\-name ;
-.B \-\-boot\-mode
+.BR \-g ;
+.B \-B
 and
-.B \-\-lv\-size
+.B \-L
 behave as for cloning. With
-.BI \-\-snapshot " ID"
+.BI \-S " ID"
 (server mode only) that set snapshot is restored instead of
 the latest.
 .PP
@@ -358,7 +292,7 @@ the latest.
 In server mode, every backup commit keeps an immutable
 snapshot of the set, and the set name itself points at the
 newest one: re-backing up under the same name (the
-.B \-\-force
+.B \-f
 name-collision gate still applies) appends a point in time
 instead of overwriting. A snapshot ID is the commit
 time in UTC, shaped like
@@ -390,15 +324,15 @@ time.
 .SS "Local backup"
 Every backup subcommand also works against a local directory
 instead of a server:
-.BI "backup \-\-to " DIR ,
-.BI "backups \-\-to " DIR ,
-.BI "rm\-backup \-\-to " "DIR \-\-name NAME"
+.BI "backup \-d " DIR ,
+.BI "backups \-d " DIR ,
+.BI "rm\-backup \-d " "DIR \-n NAME"
 and
-.BI "restore \-\-from " "DIR \-\-name NAME" .
+.BI "restore \-d " "DIR \-n NAME" .
 Exactly one of
-.B \-\-server
+.B \-s
 and
-.B \-\-to / \-\-from
+.B \-d
 must be given; no token or TLS is involved locally. The directory
 layout is identical to the altserver data directory \(em a
 .I .staging/
@@ -415,9 +349,9 @@ are therefore interchangeable: a locally written set can be copied
 into a server's data directory and served from there, and a server
 data directory copied out can be restored from locally. Local
 sets have no snapshots:
-.B \-\-snapshots
+.B \-n
 and
-.B \-\-snapshot
+.B \-S
 are server-mode only and fail with a clear error locally.
 .PP
 Two guards apply to local backups. If the destination directory
@@ -430,22 +364,14 @@ the destination filesystem; an obviously insufficient destination
 is refused without leaving a partial staging area.
 .SH OPTIONS
 .TP
-.BI "\-t, \-\-target " DEVICE
-Target disk device for
-.B clone
-.RI ( /dev/sdX ).
-The target disk is given with this flag; a positional target is
-no longer accepted (the tool prints the replacement form and
-exits non-zero).
-.TP
-.BI "\-\-vg\-name " NAME
+.BI "\-g " NAME
 Name of the VG created on the target disk (whole-disk clone and
 restore). Default:
 .IB <source-VG> -alt
 for clones; the VG name recorded in the backup for restores. The name
 may not equal the source VG name.
 .TP
-.BI "\-\-boot\-mode=" MODE
+.BI "\-B " MODE
 Target boot mode:
 .B auto
 (default; same mode as the source),
@@ -453,7 +379,7 @@ Target boot mode:
 or
 .BR bios .
 Cross-mode clones are supported: e.g. cloning a UEFI system with
-.B \-\-boot\-mode=bios
+.B \-B bios
 produces a legacy-BIOS-bootable disk. If the clone lacks the GRUB
 modules for the forced mode, the tool prompts and, with confirmation,
 installs the pure module packages (such as Debian's
@@ -468,10 +394,10 @@ fallback and boots directly; the formal entry can be created later
 with
 .BR altboot (1).
 .TP
-.BI "\-\-lv\-size " "LV=SIZE"
+.BI "\-L " "LV SIZE"
 Set the size of one unit explicitly (repeatable). For LVM layouts the
 key is an LV name
-.RI ( home=600G );
+.RI ( home 600G );
 for partition layouts it is a partition number
 .RI ( p3 ),
 a mount point
@@ -481,19 +407,19 @@ or
 The same floors as the automatic plan apply (used \(mu 1.2; swap at
 least 1G).
 .TP
-.B "\-y, \-\-yes"
+.B "\-y"
 Skip confirmation prompts.
 .TP
-.B "\-\-server " URL
+.B "\-s " URL
 Base URL of the backup server, e.g.
 .IR https://backup.example:8443 .
 One of
-.B \-\-server
+.B \-s
 and
-.B \-\-to / \-\-from
+.B \-d
 is required by the backup subcommands.
 .TP
-.B "\-\-to " DIR
+.B "\-d " DIR
 Local backup directory for
 .BR backup ,
 .B backups
@@ -505,14 +431,14 @@ instead of on a server (see
 .IR "Local backup" ).
 Created with mode 0700 when missing.
 .TP
-.B "\-\-from " DIR
+.B "\-d " DIR
 Local backup directory for
 .BR restore :
 read the backup set from
 .I DIR
 instead of from a server.
 .TP
-.B "\-\-name " NAME
+.B "\-n " NAME
 Backup name (backup, rm-backup, restore). Names may contain letters,
 digits and
 .BR . ,
@@ -522,30 +448,30 @@ and
 but no
 .BR .. .
 .TP
-.B "\-\-token " TOKEN
+.B "\-t " TOKEN
 Backup server access token. Falls back to the
 .B ALTROOT_TOKEN
 environment variable; one of the two is required.
 .TP
-.B "\-\-pin " FINGERPRINT
+.B "\-P " FINGERPRINT
 Expected SHA-256 fingerprint (hex, of the certificate DER) of the
 server's TLS certificate. On first contact with a self-signed server
 without
-.BR \-\-pin ,
+.BR \-P ,
 the client shows the fingerprint and asks for confirmation before
 pinning it for that run.
 .TP
-.B \-\-insecure
+.B \-i
 Skip TLS certificate verification (including pinning). For trusted
 networks only.
 .TP
-.B \-\-force
+.B \-f
 Network backup: allow replacing an existing backup of the same name.
 .TP
 .B "\-h, \-\-help"
 Show a short help text and exit.
 .TP
-.B "\-V, \-\-version"
+.B "\-V"
 Show the version and exit.
 .SH "WHOLE-DISK CLONE SEMANTICS"
 .SS "What gets copied"
@@ -594,7 +520,7 @@ shows the breakdown and asks for confirmation (swap may not go below
 \(bu
 After the plan is printed, interactive runs offer to adjust each
 LV's size one by one; scripts can set sizes up front with
-.B \-\-lv\-size
+.B \-L
 (repeatable, same floors).
 .SS "Partition (non-LVM) sources"
 When the source
@@ -605,7 +531,7 @@ one by one (unmounted plain partitions are skipped and called out in
 the output), and the target is again GPT with the source layout
 reproduced 1:1 in order; the same shrink rules as the LV path apply
 when it does not fit.
-.B \-\-lv\-size
+.B \-L
 keys are then a partition number
 .RI ( p3 ),
 a mount point
@@ -648,7 +574,7 @@ Leftovers of a previous clone on the target (a same-named VG whose
 PVs all live on the target, stale PV signatures, half-created device
 entries) are cleaned up automatically; if a same-named VG has a PV
 anywhere else, the run refuses and asks for a different
-.BR \-\-vg\-name .
+.BR \-g .
 .SS "fstab guard"
 At clone and restore time the clone's
 .I /etc/fstab
@@ -727,7 +653,7 @@ Log file (default
 .TP
 .B ALTROOT_TOKEN
 Access token for the backup server; alternative to
-.BR \-\-token .
+.BR \-t .
 .TP
 .B ALTROOT_YES
 If set to
@@ -825,29 +751,18 @@ the entries altroot itself generates is always corrected (see
 .B rd.lvm.lv
 under "Target layout and identity").
 .PP
-.B Legacy command forms.
-Before the command restructure, whole-disk cloning was invoked as
-.B "altroot /dev/sdX"
-and the snapshot verbs stood alone
-.RB ( "altroot create" ,
-etc.). Those forms are no longer dispatched: the tool prints the
-replacement form
-.RB ( "altroot clone \-t /dev/sdX" ,
-.BR "altroot snapshot create" )
-and exits with a non-zero status. The same applies to the
-positional-target form
-.B "altroot clone /dev/sdX"
-used after the restructure: the target disk is now given with
-.BR \-t / \-\-target ,
-and the tool prints the replacement form instead of cloning.
+Older command forms print a replacement and exit non-zero without
+executing the operation. For example, use
+.B "altroot \-c /dev/sdX"
+for a full clone.
 .SH EXAMPLES
 .TP
 Clone the running system to a second disk and boot from it:
 .PP
 .RS
 .nf
-.B "altroot clone \-t /dev/sdb \-y"
-.B "altboot \-p /dev/sdb \-y"
+.B "altroot \-cy /dev/sdb"
+.B "altboot \-py /dev/sdb"
 .B reboot
 .fi
 .RE
@@ -856,7 +771,7 @@ Clone to a smaller disk, pinning two LV sizes:
 .PP
 .RS
 .nf
-.B "altroot clone \-t /dev/sdb \-\-lv\-size home=600G \-\-lv\-size root=30G"
+.B "altroot \-c \-L home 600G \-L root 30G /dev/sdb"
 .fi
 .RE
 .TP
@@ -864,7 +779,7 @@ Cross-mode clone: force a BIOS-bootable target from a UEFI system:
 .PP
 .RS
 .nf
-.B "altroot clone \-t /dev/sdb \-\-boot\-mode=bios"
+.B "altroot \-c \-B bios /dev/sdb"
 .fi
 .RE
 .TP
@@ -872,10 +787,10 @@ Snapshot lifecycle (create, test-boot once, roll back):
 .PP
 .RS
 .nf
-.B "altroot snapshot create"
-.B "altboot \-\-next \(dqDebian GNU/Linux (altroot)\(dq"
+.B "altroot \-C"
+.B "altboot \-N \(dqDebian GNU/Linux (altroot)\(dq"
 .B reboot
-.B "altroot snapshot remove"
+.B "altroot \-x"
 .fi
 .RE
 .TP
@@ -884,8 +799,8 @@ Network backup and restore:
 .RS
 .nf
 .B "export ALTROOT_TOKEN=<token>"
-.B "altroot backup \-\-server https://srv:8443 \-\-name nightly"
-.B "altroot restore \-\-server https://srv:8443 \-\-name nightly /dev/sdc \-y"
+.B "altroot \-b \-s https://srv:8443 \-n nightly"
+.B "altroot \-R \-s https://srv:8443 \-y \-n nightly /dev/sdc"
 .fi
 .RE
 .TP
@@ -893,8 +808,8 @@ Local backup and restore (no server):
 .PP
 .RS
 .nf
-.B "altroot backup \-\-to /mnt/backups \-\-name nightly"
-.B "altroot restore \-\-from /mnt/backups \-\-name nightly /dev/sdc \-y"
+.B "altroot \-b \-d /mnt/backups \-n nightly"
+.B "altroot \-R \-d /mnt/backups \-y \-n nightly /dev/sdc"
 .fi
 .RE
 .SH "SEE ALSO"

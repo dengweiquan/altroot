@@ -5,14 +5,13 @@ import (
 	"strings"
 
 	"github.com/dengweiquan/altroot/internal/license"
-	"github.com/dengweiquan/altroot/internal/run"
 )
 
-// cmdMachineID implements `altroot machine-id [show]`:
+// cmdMachineID implements `altroot -I`:
 //
-//   - show (default, and the only subcommand) prints this host's
-//     hardware anchor set, the host id reported to altserver, and
-//     the binding state of the installed license against those
+//   - it prints this host's hardware anchor set, the host id
+//     reported to altserver, and the binding state of the installed
+//     license against those
 //     anchors. The anchor values are what the operator hands to
 //     the issuing authority to bind a license to this machine.
 //
@@ -25,22 +24,8 @@ import (
 // the sales website and having the license reissued, not by
 // minting a local identity.
 //
-// Show is read-only and works for anyone; it never writes.
-func cmdMachineID(args []string) {
-	for _, a := range args {
-		switch a {
-		case "show":
-			// Default action; accepted explicitly.
-		case "-h", "--help":
-			fmt.Printf(`用法: altroot machine-id [show]
-
-  show    显示本机硬件锚点、主机标识与许可证绑定状态（默认）
-`)
-			return
-		default:
-			run.Die("未知参数 %s（用法：altroot machine-id [show]）", a)
-		}
-	}
+// The action is read-only and works for anyone; it never writes.
+func cmdMachineID() {
 	showMachineID()
 }
 

@@ -41,90 +41,28 @@ func parseFstabUUIDs(content string) map[string]string {
 	return out
 }
 
-func cmdRestore(args []string) {
+// cmdRestore implements "-R -n NAME [DEV]" with the restore
+// parameters Parse validated: the content source (-s URL or -d
+// DIR), the backup name, the optional -S snapshot, the target
+// device and the -g/-B/-L layout overrides.
+func cmdRestore(o Options) {
 	run.NeedRoot()
-	var (
-		nf         netFlags
-		target     string
-		newVG      string
-		bootMode   string
-		lvSizeArgs []string
-		snapshot   string
-	)
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		next := func() string {
-			if i+1 >= len(args) {
-				run.Die("参数 %s 缺少取值", a)
-			}
-			i++
-			return args[i]
-		}
-		switch {
-		case a == "--server":
-			nf.server = next()
-		case a == "--from":
-			nf.from = next()
-		case a == "--name":
-			nf.name = next()
-		case a == "--snapshot":
-			snapshot = next()
-		case strings.HasPrefix(a, "--snapshot="):
-			snapshot = strings.TrimPrefix(a, "--snapshot=")
-		case a == "--token":
-			nf.token = next()
-		case a == "--pin":
-			nf.pin = next()
-		case a == "--spool-dir":
-			nf.spoolDir = next()
-		case strings.HasPrefix(a, "--spool-dir="):
-			nf.spoolDir = strings.TrimPrefix(a, "--spool-dir=")
-		case a == "--insecure":
-			nf.insecure = true
-		case a == "--vg-name":
-			newVG = next()
-		case a == "--boot-mode":
-			bootMode = next()
-		case strings.HasPrefix(a, "--boot-mode="):
-			bootMode = strings.TrimPrefix(a, "--boot-mode=")
-		case a == "--lv-size":
-			lvSizeArgs = append(lvSizeArgs, next())
-		case strings.HasPrefix(a, "--lv-size="):
-			lvSizeArgs = append(lvSizeArgs, strings.TrimPrefix(a, "--lv-size="))
-		case a == "-y":
-			nf.yes = true
-		case strings.HasPrefix(a, "/dev/"):
-			target = a
-		default:
-			run.Die("未知参数: %s", a)
-		}
+	nf := netFlagsOf(o)
+	target := o.Target
+	bootMode := o.Boot
+	var lvSizeArgs []string
+	for _, lv := range o.LVs {
+		lvSizeArgs = append(lvSizeArgs, lv.LV+"="+lv.Size)
 	}
-	if target == "" {
-		run.Die("用法: altroot restore --server URL --name NAME /dev/sdX [--vg-name X] [--boot-mode auto|uefi|bios] [--lv-size LV=大小]... [--snapshot 快照 ID] [--spool-dir 目录]，或 --from DIR 代替 --server URL")
-	}
-	if bootMode == "" {
-		bootMode = "auto"
-	}
-	switch bootMode {
-	case "auto", "uefi", "bios":
-	default:
-		run.Die("--boot-mode 只能是 auto|uefi|bios（收到 %q）", bootMode)
-	}
+	newVG := o.VG
+	snapshot := o.SnapID
 	// Tool preflight (precheck.go): the mode-explicit half runs
 	// now, before the manifest is fetched; the full check runs in
 	// each restore branch once the target mode is resolved — in
 	// both cases before the target disk is touched.
 	precheckEarly(bootMode, false)
-	// Content source: exactly one of --server and --from (a local
-	// backup directory with the server's layout).
-	if nf.server != "" && nf.from != "" {
-		run.Die("--server 与 --from 不能同时指定")
-	}
-	if nf.server == "" && nf.from == "" {
-		run.Die("必须指定 --server 或 --from（本地备份目录）")
-	}
 	if nf.name == "" {
-		run.Die("必须指定 --name（备份名，先用 altroot backups 查看）")
+		run.Die("必须指定备份名（-n，先用 -l 查看）")
 	}
 	yes := nf.yes || os.Getenv("ALTROOT_YES") == "1"
 	nf.yes = yes // dialServer must not prompt for a pin under -y either
@@ -133,7 +71,7 @@ func cmdRestore(args []string) {
 	var man *backup.Manifest
 	if nf.from != "" {
 		if snapshot != "" {
-			run.Die("集快照是 altserver 的功能，本地目录模式的备份集没有快照；去掉 --snapshot 恢复本地集")
+			run.Die("集快照是 altserver 的功能，本地目录模式的备份集没有快照；去掉 -S 恢复本地集")
 		}
 		store, err := openLocalStore(nf.from)
 		if err != nil {
@@ -145,12 +83,7 @@ func cmdRestore(args []string) {
 		}
 		man, psrc = m, store
 	} else {
-		if nf.token == "" {
-			nf.token = os.Getenv("ALTROOT_TOKEN")
-		}
-		if nf.token == "" {
-			run.Die("需要访问令牌：--token 或环境变量 ALTROOT_TOKEN")
-		}
+		nf.resolveToken()
 		cli := nf.dial()
 		cli.spoolDir = nf.spoolDir
 		var m *backup.Manifest

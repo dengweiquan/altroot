@@ -1,15 +1,5 @@
 // Command altroot manages a bootable LVM clone of the root filesystem
 // (inspired by HP-UX DRD).
-//
-//	altroot clone -t /dev/sdX       clone the running system disk to another disk
-//	altroot snapshot create         build the same-disk snapshot
-//	altroot snapshot sync           incrementally sync the snapshot
-//	altroot snapshot status         show snapshot status
-//	altroot snapshot mount [dir]    mount the snapshot for inspection
-//	altroot snapshot unmount [dir]  unmount a snapshot mounted by snapshot mount
-//	altroot snapshot activate       make the snapshot the default GRUB entry
-//	altroot snapshot deactivate     switch default boot back to the original system
-//	altroot snapshot remove         delete the snapshot
 package main
 
 import (
@@ -31,7 +21,7 @@ import (
 	"github.com/dengweiquan/altroot/internal/run"
 )
 
-const version = "1.11.0"
+const version = "1.12.0"
 
 const (
 	markerBegin = "### ALTROOT BEGIN ###"
@@ -67,113 +57,100 @@ var confPath = pickConfPath(confPathNew, confPathOld)
 
 func usage() {
 	if run.English {
-		fmt.Printf(`Usage: altroot <command> [options]
+		fmt.Printf(`Usage: altroot <option> [arguments]
 
-Whole-disk clone (copy this system onto another disk):
-  altroot clone -t /dev/sdX [--vg-name NAME] [--boot-mode=auto|uefi|bios] [--lv-size LV=SIZE]...
-      Clone the current system disk to the target disk (an independently bootable copy).
-  altroot clone -t /dev/sdX --sync [--vg-name NAME]
-      Incrementally re-sync an existing clone on the target disk (the clone's
-      fingerprint must match this system; a presync snapshot of the target is
-      taken first as a rollback point).
+The command line is HP-UX style: one single-letter option per action,
+switches may cluster (-cuy). Write each option value separately,
+place operands after all options, and use -- to end option scanning.
 
-Snapshot (clone / inside the current VG, for fast rollback):
-  altroot snapshot create [--with-var]  Create the snapshot: LV + full copy, rewrite fstab, add GRUB entry (--with-var also clones /var when it is a separate LV in the same VG)
-  altroot snapshot sync                 Incrementally sync the snapshot to the latest state
-  altroot snapshot status               Show the snapshot status
-  altroot snapshot mount [DIR]          Mount the snapshot at DIR (default: the configured mount point) to inspect its contents
-  altroot snapshot unmount [DIR]        Unmount a snapshot previously mounted with snapshot mount
-  altroot snapshot activate             Point the GRUB default boot at the snapshot (takes effect on reboot; confirmation required)
-  altroot snapshot deactivate           Point the GRUB default boot back at the original system
-  altroot snapshot remove               Delete the snapshot (LV, GRUB entry and state; confirmation required)
+Actions:
+  -c DEV            Clone the running system disk to DEV (an
+                    independently bootable copy); with -u, re-sync an
+                    existing clone on DEV. -g VG names the clone's VG,
+                    -B MODE picks auto|uefi|bios (default auto), and
+                    -L LV SIZE (repeatable) sizes its LVs.
+  -C                Create the same-disk snapshot: LV + full copy,
+                    rewrite fstab, add a GRUB entry; -w also clones
+                    /var when it is a separate LV in the same VG
+  -U                Incrementally sync the snapshot
+  -q                Show the snapshot status
+  -m [DIR]          Mount the snapshot at DIR (default: the configured
+                    mount point) to inspect its contents
+  -M [DIR]          Unmount a snapshot mounted with -m
+  -a                Make the snapshot the default GRUB entry
+                    (confirmation required)
+  -A                Switch GRUB's default boot back to the original
+  -x                Delete the snapshot (LV, GRUB entry and state;
+                    confirmation required)
+  -I                Show this machine's hardware anchors, host id and
+                    license binding state
+  -b [-n NAME]           Back up this system to the server (-s URL) or to a
+                    local directory (-d DIR); -f overwrites an
+                    existing backup of that name
+  -l                List backups; -l -n NAME lists a backup's snapshots
+  -r -n NAME        Delete a backup (with -S ID: just that snapshot,
+                    server only)
+  -R -n NAME DEV  Restore a backup onto disk DEV (whole disk wiped);
+                    -g, -B, -L as for -c; -S ID restores that snapshot
+                    (server only)
 
-Network backup (with altserver) and local backup:
-  altroot backup --server URL [--name NAME] [--force] [--spool-dir DIR]
-  altroot backup --to DIR [--name NAME] [--force]
-      Pack the current system and upload it to the server, or write it
-      to a local directory (same layout as the server's data directory)
-      (--spool-dir stages server-mode chunk uploads locally and needs
-      free space on the order of the largest volume; default is
-      /var/tmp/altroot-restore or the ALTROOT_SPOOL_DIR env variable)
-  altroot backups --server URL | --to DIR
-      List the backups on the server / in the local directory
-  altroot backups --server URL --snapshots NAME
-      List a backup's snapshots (every backup keeps one per commit;
-      pre-snapshot sets show their single legacy snapshot)
-  altroot rm-backup --server URL --name NAME | --to DIR --name NAME
-      Delete a backup from the server / the local directory
-      (server only: --snapshot ID deletes just that snapshot)
-  altroot restore --server URL --name NAME /dev/sdX [--vg-name NAME] [--boot-mode ...] [--lv-size ...] [--snapshot ID] [--spool-dir DIR]
-  altroot restore --from DIR --name NAME /dev/sdX [same options]
-      Restore a backup onto a target disk (the target is wiped); the VG name
-      defaults to the one recorded in the backup; --snapshot restores that
-      snapshot instead of the latest (server mode only)
-      (--spool-dir stages server-mode reassembled payloads locally and needs
-      free space on the order of the payload; default is
-      /var/tmp/altroot-restore or the ALTROOT_SPOOL_DIR env variable)
+Backup destination (-b, -l, -r, -R):
+  -s URL            altroot backup server; -t TOKEN (or ALTROOT_TOKEN),
+                    -P PIN (TLS fingerprint), -i (allow HTTP or unverified TLS)
+  -d DIR            local directory with the server's layout
+  -o DIR            spool directory (default ALTROOT_SPOOL_DIR or
+                    /var/tmp/altroot-restore)
 
-Machine identity (license binding):
-  altroot machine-id [show]    Show this machine's hardware anchors, host id, and license binding state
-
-Common options:
-  -y, --yes       Skip confirmation prompts
-  -h, --help      Show this help
-  -V, --version   Show version
+Common:
+  -y                Skip confirmation prompts (same as ALTROOT_YES=1)
+  -h, --help        Show this help
+  -V                Show version
 
 Config: %s (built-in defaults apply when the file does not exist)
-Backup token: --token or the ALTROOT_TOKEN environment variable
 See man altroot for details
 `, confPath)
 		return
 	}
-	fmt.Printf(`用法: altroot <命令> [选项]
+	fmt.Printf(`用法: altroot <选项> [参数]
 
-整盘克隆（把当前系统复制到另一块盘）:
-  altroot clone -t /dev/sdX [--vg-name NAME] [--boot-mode=auto|uefi|bios] [--lv-size LV=大小]...
-      把当前系统盘克隆到目标盘（成为可独立启动的副本）
-  altroot clone -t /dev/sdX --sync [--vg-name NAME]
-      把目标盘上既有的克隆增量再同步到当前状态（克隆指纹须与本机相符；
-      同步前先给目标 LV 建 presync 快照作为回退点）
+命令行采用 HP-UX 风格的单字母选项：每个操作一个字母，开关选项可连写
+（-cuy）。选项值另写，位置参数放在选项之后，-- 结束选项区。
 
-快照（snapshot，在当前 VG 里克隆 /，改坏系统时快速退回）:
-  altroot snapshot create [--with-var]  建立快照：建 LV 并全量拷贝、改 fstab、加 GRUB 菜单项（--with-var：/var 为同 VG 独立 LV 时一并克隆）
-  altroot snapshot sync                  增量同步快照到最新
-  altroot snapshot status                显示快照状态
-  altroot snapshot mount [目录]          把快照挂载到目录（缺省为配置里的挂载点），便于检查内容
-  altroot snapshot unmount [目录]        卸载之前用 snapshot mount 挂上的快照
-  altroot snapshot activate              把 GRUB 默认启动切到快照（重启后生效，需二次确认）
-  altroot snapshot deactivate            把 GRUB 默认启动切回原系统
-  altroot snapshot remove                删除快照（LV、GRUB 菜单项与状态，需二次确认）
+操作:
+  -c 设备           把当前系统盘整盘克隆到设备（成为可独立启动的副本）；
+                    加 -u 则把设备上既有的克隆增量再同步。-g VG 指定克隆的
+                    VG 名，-B auto|uefi|bios 指定启动模式（缺省 auto），
+                    -L LV 大小（可重复）指定各 LV 大小
+  -C                建立同盘快照：建 LV 并全量拷贝、改 fstab、加 GRUB 菜单项；
+                    -w：/var 为同 VG 独立 LV 时一并克隆
+  -U                增量同步快照
+  -q                显示快照状态
+  -m [目录]         把快照挂载到目录（缺省为配置里的挂载点），便于检查内容
+  -M [目录]         卸载之前用 -m 挂上的快照
+  -a                把 GRUB 默认启动切到快照（重启后生效，需二次确认）
+  -A                把 GRUB 默认启动切回原系统
+  -x                删除快照（LV、GRUB 菜单项与状态，需二次确认）
+  -I                显示本机硬件锚点、主机标识与许可证绑定状态
+  -b [-n 名称]           把当前系统备份到服务器（-s URL）或本地目录（-d 目录）；
+                    -f 覆盖已有同名备份
+  -l                列出备份；-l -n 名称 列出该备份的全部快照
+  -r -n 名称        删除备份（加 -S 快照ID 只删该快照，仅服务器）
+  -R -n 名称 设备 把备份整盘恢复到设备（目标盘将被清空）；-g、-B、-L 同 -c；
+                    -S 快照ID 恢复该快照而非最新（仅服务器模式）
 
-网络备份（配合 altserver）与本地备份:
-  altroot backup --server URL [--name NAME] [--force] [--spool-dir DIR]
-  altroot backup --to DIR [--name NAME] [--force]
-      把当前系统打包上传到服务器，或写入本地目录（布局与服务器数据目录相同）
-      （--spool-dir 为服务器模式块上传的本地暂存目录，需要约最大卷大小的
-      可用空间，缺省 /var/tmp/altroot-restore 或环境变量 ALTROOT_SPOOL_DIR）
-  altroot backups --server URL | --to DIR
-      列出服务器上 / 本地目录中的备份
-  altroot backups --server URL --snapshots NAME
-      列出某个备份的全部快照（每次备份留一份；旧备份显示其唯一的 legacy 快照）
-  altroot rm-backup --server URL --name NAME | --to DIR --name NAME
-      删除服务器上 / 本地目录中的备份（仅服务器：加 --snapshot ID 只删该快照）
-  altroot restore --server URL --name NAME /dev/sdX [--vg-name NAME] [--boot-mode ...] [--lv-size ...] [--snapshot ID] [--spool-dir DIR]
-  altroot restore --from DIR --name NAME /dev/sdX [其余参数同上]
-      把备份整盘恢复到目标盘（目标盘将被清空）；VG 名默认用备份里的原名；
-      --snapshot ID 恢复该快照而非最新（仅服务器模式）
-      （--spool-dir 为服务器模式重组载荷的本地暂存目录，需要约载荷大小的
-      可用空间，缺省 /var/tmp/altroot-restore 或环境变量 ALTROOT_SPOOL_DIR）
+备份位置（-b、-l、-r、-R）:
+  -s URL            备份服务器；-t 令牌（或环境变量 ALTROOT_TOKEN），
+                    -P 指纹（TLS 证书指纹），-i 允许 HTTP 或不验证 TLS
+  -d 目录           布局与服务器数据目录相同的本地目录
+  -o 目录           暂存目录（缺省环境变量 ALTROOT_SPOOL_DIR 或
+                    /var/tmp/altroot-restore）
 
-主机标识（许可证绑定）:
-  altroot machine-id [show]    显示本机硬件锚点、主机标识与许可证绑定状态
-
-通用选项:
-  -y, --yes       跳过二次确认
-  -h, --help      显示本帮助
-  -V, --version   显示版本
+通用:
+  -y                跳过二次确认（等同 ALTROOT_YES=1）
+  -h, --help        显示本帮助
+  -V                显示版本
 
 配置: %s（不存在则用内置默认）
-备份令牌: --token 或环境变量 ALTROOT_TOKEN
 详细说明见 man altroot
 `, confPath)
 }
@@ -491,9 +468,9 @@ func checkCloneCapacity(dev, srcMount string) {
 		return
 	}
 	if srcMount == "/" {
-		run.Die("快照 LV 容量 %.1fG 小于源根已用 %.1fG：请调大 CLONE_SIZE（或先 altroot snapshot remove 再以更大尺寸 altroot snapshot create）", float64(cloneBytes)/1e9, float64(usedBytes)/1e9)
+		run.Die("快照 LV 容量 %.1fG 小于源根已用 %.1fG：请调大 CLONE_SIZE（或先 altroot -x 再以更大尺寸 altroot -C）", float64(cloneBytes)/1e9, float64(usedBytes)/1e9)
 	}
-	run.Die("快照 /var LV 容量 %.1fG 小于源 /var 已用 %.1fG：请先 altroot snapshot remove 再以更大尺寸 altroot snapshot create", float64(cloneBytes)/1e9, float64(usedBytes)/1e9)
+	run.Die("快照 /var LV 容量 %.1fG 小于源 /var 已用 %.1fG：请先 altroot -x 再以更大尺寸 altroot -C", float64(cloneBytes)/1e9, float64(usedBytes)/1e9)
 }
 
 // provisionCloneLV creates the clone LV for one source
@@ -535,12 +512,12 @@ func provisionCloneLV(vg, name, srcMount, size string, warnMismatch bool) string
 			run.Die("mkfs 失败: %v", err)
 		}
 	} else {
-		run.Info("%s 已有文件系统，跳过 mkfs（如需重建请先 altroot snapshot remove）", dev)
+		run.Info("%s 已有文件系统，跳过 mkfs（如需重建请先 altroot -x）", dev)
 		existing, _ := run.Out("blkid", "-s", "TYPE", "-o", "value", dev)
 		existing = strings.TrimSpace(existing)
 		if warnMismatch {
 			if fam := distro.Detect().Family; (fam == distro.RHEL || fam == distro.SUSE) && existing != "" && !sameFSType(existing, srcFSType) {
-				run.Warn("快照文件系统是 %s、源根是 %s：两者共用 /boot 里的 initramfs，它可能没有 %s 驱动，快照将无法启动；建议 altroot snapshot remove 后重新 altroot snapshot create（会按源根类型重建）", existing, srcFSType, existing)
+				run.Warn("快照文件系统是 %s、源根是 %s：两者共用 /boot 里的 initramfs，它可能没有 %s 驱动，快照将无法启动；建议 altroot -x 后重新 altroot -C（会按源根类型重建）", existing, srcFSType, existing)
 			}
 		}
 	}
@@ -656,7 +633,7 @@ func warnVarShared(form cloneForm) {
 	if form.WithVar || !detectVar().Separate {
 		return
 	}
-	run.Warn("/var 未纳入快照、与源系统共享：在快照里安装/升级软件会改动源系统的 /var（rpm/dpkg 等软件数据库也在 /var 里），切回源后可能不一致；要隔离 /var，请 altroot snapshot remove 后改用 altroot snapshot create --with-var")
+	run.Warn("/var 未纳入快照、与源系统共享：在快照里安装/升级软件会改动源系统的 /var（rpm/dpkg 等软件数据库也在 /var 里），切回源后可能不一致；要隔离 /var，请 altroot -x 后改用 altroot -Cw")
 }
 
 // ---------- create ----------
@@ -697,9 +674,9 @@ func cmdCreate(cfg config.Config, withVar bool) {
 	rootExists := lvExists(vg, cfg.CloneLV)
 	if recorded := stateGet(cfg, "WITH_VAR") == "1"; rootExists && recorded != form.WithVar {
 		if form.WithVar {
-			run.Die("已有单 LV 形态的快照（未含独立 /var）；要改用 --with-var 请先 altroot snapshot remove 再 altroot snapshot create")
+			run.Die("已有单 LV 形态的快照（未含独立 /var）；要改用 --with-var 请先 altroot -x 再 altroot -C")
 		}
-		run.Die("已有 --with-var 形态的快照（含独立 /var LV %s）；本次未加 --with-var，请先 altroot snapshot remove 再 altroot snapshot create，或加 --with-var 沿用", stateGet(cfg, "CLONE_VAR_LV"))
+		run.Die("已有 --with-var 形态的快照（含独立 /var LV %s）；本次未加 --with-var，请先 altroot -x 再 altroot -C，或加 --with-var 沿用", stateGet(cfg, "CLONE_VAR_LV"))
 	}
 
 	if form.WithVar {
@@ -824,7 +801,7 @@ func cmdCreate(cfg config.Config, withVar bool) {
 		}
 	}
 	warnVarShared(form)
-	run.Info("提示: 用 'altboot --next \"%s\"' 可只重启一次进快照验证", cfg.GrubTitle)
+	run.Info("提示: 用 'altboot -N \"%s\"' 可只重启一次进快照验证", cfg.GrubTitle)
 }
 
 // ---------- sync ----------
@@ -832,13 +809,13 @@ func cmdCreate(cfg config.Config, withVar bool) {
 func cmdSync(cfg config.Config) {
 	vg := detectVG(cfg)
 	if !lvExists(vg, cfg.CloneLV) {
-		run.Die("快照 LV 不存在，请先 altroot snapshot create")
+		run.Die("快照 LV 不存在，请先 altroot -C")
 	}
 	form := formFromState(cfg)
 	varDev := ""
 	if form.WithVar {
 		if !lvExists(vg, form.VarLV) {
-			run.Die("状态记录为 --with-var 形态，但快照 /var LV %s 不存在；请 altroot snapshot remove 后重新 altroot snapshot create", form.VarLV)
+			run.Die("状态记录为 --with-var 形态，但快照 /var LV %s 不存在；请 altroot -x 后重新 altroot -C", form.VarLV)
 		}
 		varDev = cloneLVDev(vg, form.VarLV)
 	}
@@ -895,14 +872,14 @@ func cmdMount(cfg config.Config, args []string) {
 	dir := mountPointArg(cfg, args)
 	vg := detectVG(cfg)
 	if !lvExists(vg, cfg.CloneLV) {
-		run.Die("快照 LV 不存在，请先 altroot snapshot create")
+		run.Die("快照 LV 不存在，请先 altroot -C")
 	}
 	form := formFromState(cfg)
 	dev := cloneDev(cfg, vg)
 	varDev := ""
 	if form.WithVar {
 		if !lvExists(vg, form.VarLV) {
-			run.Die("状态记录为 --with-var 形态，但快照 /var LV %s 不存在；请 altroot snapshot remove 后重新 altroot snapshot create", form.VarLV)
+			run.Die("状态记录为 --with-var 形态，但快照 /var LV %s 不存在；请 altroot -x 后重新 altroot -C", form.VarLV)
 		}
 		varDev = cloneLVDev(vg, form.VarLV)
 	}
@@ -1104,10 +1081,10 @@ func nonEmpty(s, d string) string {
 func cmdActivate(cfg config.Config) {
 	vg := detectVG(cfg)
 	if !lvExists(vg, cfg.CloneLV) {
-		run.Die("快照 LV 不存在，请先 altroot snapshot create")
+		run.Die("快照 LV 不存在，请先 altroot -C")
 	}
 	if !altrootEntryPresent() {
-		run.Die("GRUB 菜单项不存在，请先 altroot snapshot create")
+		run.Die("GRUB 菜单项不存在，请先 altroot -C")
 	}
 	ab := findAltboot()
 	if ab == "" {
@@ -1250,271 +1227,86 @@ func cmdRemove(cfg config.Config) {
 
 // ---------- 主流程 ----------
 
-// snapshotVerbs are the subcommands of the snapshot group, in
-// help order.
-var snapshotVerbs = []string{
-	"create", "sync", "status", "mount",
-	"unmount", "activate", "deactivate", "remove",
-}
-
-func isSnapshotVerb(s string) bool {
-	for _, v := range snapshotVerbs {
-		if s == v {
-			return true
-		}
-	}
-	return false
-}
-
-// movedHint maps a pre-restructure invocation to its new form:
-// the bare device path became "clone -t <device>", and the bare
-// snapshot verbs moved under "snapshot". It returns the full
-// replacement command line and true when the invocation uses a
-// removed form; new forms and unrelated commands return false.
-// There is deliberately no dual dispatch: callers print the hint
-// and exit non-zero.
-func movedHint(rest []string) (string, bool) {
-	if len(rest) == 0 {
-		return "", false
-	}
-	if strings.HasPrefix(rest[0], "/dev/") {
-		hint := "altroot clone -t " + rest[0]
-		if len(rest) > 1 {
-			hint += " " + strings.Join(rest[1:], " ")
-		}
-		return hint, true
-	}
-	if isSnapshotVerb(rest[0]) {
-		return "altroot snapshot " + strings.Join(rest, " "), true
-	}
-	return "", false
-}
-
-// target is where an argv (after -y/--yes stripping) routes.
-type target struct {
-	cmd  string   // clone, snapshot, backup, backups, rm-backup, restore, machine-id, help, version, usage, moved, unknown
-	verb string   // snapshot subcommand when cmd == "snapshot"
-	args []string // arguments after the command (and after the verb for snapshot)
-	hint string   // replacement command line when cmd == "moved"
-}
-
-// route classifies an argv without touching the system, so the
-// dispatch shape is unit-testable.
-func route(rest []string) target {
-	if len(rest) == 0 {
-		return target{cmd: "usage"}
-	}
-	if hint, ok := movedHint(rest); ok {
-		return target{cmd: "moved", hint: hint}
-	}
-	switch rest[0] {
-	case "clone":
-		return target{cmd: "clone", args: rest[1:]}
-	case "snapshot":
-		if len(rest) == 1 || rest[1] == "-h" || rest[1] == "--help" {
-			return target{cmd: "usage"}
-		}
-		return target{cmd: "snapshot", verb: rest[1], args: rest[2:]}
-	case "backup", "backups", "rm-backup", "restore":
-		return target{cmd: rest[0], args: rest[1:]}
-	case "machine-id":
-		return target{cmd: "machine-id", args: rest[1:]}
-	case "-h", "--help":
-		return target{cmd: "help"}
-	case "-V", "--version":
-		return target{cmd: "version"}
-	}
-	return target{cmd: "unknown", args: rest}
-}
-
-// cloneArgs is the parsed form of: altroot clone -t <target> [flags].
+// cloneArgs stays the carrier cmdDiskClone and cmdCloneSync read, so
+// those helpers keep their signatures; Parse fills it.
 type cloneArgs struct {
 	target   string
 	newVG    string
 	bootMode string
 	lvSizes  []string
-	sync     bool // --sync: incremental re-sync of an existing clone
-}
-
-// parseError carries a printf-style message for run.Die at the
-// call site, so parse failures keep the exact messages (and
-// translations) of the pre-restructure inline parser.
-type parseError struct {
-	format string
-	args   []any
-}
-
-func (e *parseError) Error() string { return fmt.Sprintf(e.format, e.args...) }
-
-// parseCloneArgs parses the arguments after "clone": the target
-// device given with -t/--target, plus --vg-name / --boot-mode= /
-// --lv-size flags in any order. A positional target (the removed
-// form "altroot clone /dev/sdX") is rejected with a migration
-// hint naming the new form with the user's device filled in;
-// -t together with a positional is an ambiguity error. There is
-// deliberately no dual form.
-func parseCloneArgs(args []string) (cloneArgs, error) {
-	ca := cloneArgs{bootMode: "auto"}
-	targetSet := false
-	posIdx := -1
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "-t" || args[i] == "--target":
-			if i+1 >= len(args) {
-				return ca, &parseError{format: "-t/--target 需要目标盘设备路径，如 -t /dev/sdb"}
-			}
-			ca.target = args[i+1]
-			targetSet = true
-			i++
-		case strings.HasPrefix(args[i], "--target="):
-			ca.target = strings.TrimPrefix(args[i], "--target=")
-			targetSet = true
-		case args[i] == "--vg-name" && i+1 < len(args):
-			ca.newVG = args[i+1]
-			i++
-		case strings.HasPrefix(args[i], "--boot-mode="):
-			ca.bootMode = strings.TrimPrefix(args[i], "--boot-mode=")
-			switch ca.bootMode {
-			case "auto", "uefi", "bios":
-			default:
-				return ca, &parseError{format: "--boot-mode 只能是 auto|uefi|bios（收到 %q）", args: []any{ca.bootMode}}
-			}
-		case args[i] == "--lv-size" && i+1 < len(args):
-			ca.lvSizes = append(ca.lvSizes, args[i+1])
-			i++
-		case strings.HasPrefix(args[i], "--lv-size="):
-			ca.lvSizes = append(ca.lvSizes, strings.TrimPrefix(args[i], "--lv-size="))
-		case args[i] == "--sync":
-			ca.sync = true
-		case strings.HasPrefix(args[i], "-"):
-			return ca, &parseError{format: "未知参数 %s", args: []any{args[i]}}
-		default:
-			// A bare token is a positional argument (the
-			// removed target form); remember the first one
-			// and judge it after the scan.
-			if posIdx < 0 {
-				posIdx = i
-			}
-		}
-	}
-	if posIdx >= 0 {
-		if targetSet {
-			return ca, &parseError{format: "clone 同时给了 -t 与位置参数 %s，目标盘请只用 -t 指定", args: []any{args[posIdx]}}
-		}
-		hint := "altroot clone -t " + args[posIdx]
-		var restArgs []string
-		for j, a := range args {
-			if j != posIdx {
-				restArgs = append(restArgs, a)
-			}
-		}
-		if len(restArgs) > 0 {
-			hint += " " + strings.Join(restArgs, " ")
-		}
-		return ca, &parseError{format: "clone 的位置参数已取消：请改用 '%s'", args: []any{hint}}
-	}
-	if !targetSet {
-		return ca, &parseError{format: "clone 需要用 -t 指定目标盘，如 altroot clone -t /dev/sdX（用 -h 看帮助）"}
-	}
-	if !strings.HasPrefix(ca.target, "/dev/") {
-		return ca, &parseError{format: "clone 的目标必须是磁盘设备路径（/dev/...），收到 %s", args: []any{ca.target}}
-	}
-	return ca, nil
-}
-
-func dieParse(err error) {
-	if pe, ok := err.(*parseError); ok {
-		run.Die(pe.format, pe.args...)
-	}
-	run.Die("%v", err)
-}
-
-// runSnapshot executes a snapshot subcommand. The per-verb
-// bodies are unchanged from the pre-restructure dispatch
-// (including which verbs require root: status does not).
-func runSnapshot(cfg config.Config, t target) {
-	switch t.verb {
-	case "create":
-		run.NeedRoot()
-		enforceLicense(license.OpProducing)
-		withVar := len(t.args) > 0 && t.args[0] == "--with-var"
-		cmdCreate(cfg, withVar)
-	case "sync":
-		run.NeedRoot()
-		enforceLicense(license.OpProducing)
-		cmdSync(cfg)
-	case "status":
-		cmdStatus(cfg)
-	case "mount":
-		run.NeedRoot()
-		cmdMount(cfg, t.args)
-	case "unmount":
-		run.NeedRoot()
-		cmdUnmount(cfg, t.args)
-	case "activate":
-		run.NeedRoot()
-		cmdActivate(cfg)
-	case "deactivate":
-		run.NeedRoot()
-		cmdDeactivate(cfg)
-	case "remove":
-		run.NeedRoot()
-		cmdRemove(cfg)
-	default:
-		run.Die("未知 snapshot 子命令 %s（用 -h 看帮助）", t.verb)
-	}
+	sync     bool
 }
 
 func main() {
+	o, err := Parse(os.Args[1:])
+	if err != nil {
+		run.Die("%v", err)
+	}
+	if o.Help {
+		usage()
+		return
+	}
+	if o.Version {
+		run.PrintVersion("altroot", version)
+		return
+	}
+	if o.Yes {
+		os.Setenv("ALTROOT_YES", "1")
+	}
 	cfg := config.Load(confPath)
 	run.InitLog(cfg.LogFile)
-
-	args := os.Args[1:]
-	var rest []string
-	for _, a := range args {
-		if a == "-y" || a == "--yes" {
-			os.Setenv("ALTROOT_YES", "1")
-			continue
-		}
-		rest = append(rest, a)
+	yes := os.Getenv("ALTROOT_YES") == "1"
+	ca := cloneArgs{target: o.Target, newVG: o.VG, bootMode: o.Boot, sync: o.Sync}
+	for _, lv := range o.LVs {
+		ca.lvSizes = append(ca.lvSizes, lv.LV+"="+lv.Size)
 	}
-	t := route(rest)
-	switch t.cmd {
-	case "usage", "help":
-		usage()
-	case "version":
-		run.PrintVersion("altroot", version)
-	case "moved":
-		run.Die("'altroot %s' 已迁移：请改用 '%s'", rest[0], t.hint)
-	case "clone":
+
+	switch o.Op {
+	case 'c':
 		run.NeedRoot()
-		ca, err := parseCloneArgs(t.args)
-		if err != nil {
-			dieParse(err)
-		}
 		enforceLicense(license.OpProducing)
-		if ca.sync {
-			if len(ca.lvSizes) > 0 {
-				run.Die("--sync 不接受 --lv-size（增量同步不调整 LV 大小）")
-			}
+		if o.Sync {
 			run.Die("clone --sync 是企业版功能，开源客户端不包含；请联系 sales@xmweixun.com 了解企业版")
 		} else {
-			cmdDiskClone(cfg, ca.target, ca.newVG, os.Getenv("ALTROOT_YES") == "1", ca.bootMode, ca.lvSizes)
+			cmdDiskClone(cfg, ca.target, ca.newVG, yes, ca.bootMode, ca.lvSizes)
 		}
-	case "snapshot":
-		runSnapshot(cfg, t)
-	case "backup":
+	case 'C':
+		run.NeedRoot()
 		enforceLicense(license.OpProducing)
-		cmdBackup(t.args)
-	case "backups":
-		cmdBackups(t.args)
-	case "rm-backup":
-		cmdRmBackup(t.args)
-	case "restore":
-		cmdRestore(t.args)
-	case "machine-id":
-		cmdMachineID(t.args)
+		cmdCreate(cfg, o.WithVar)
+	case 'U':
+		run.NeedRoot()
+		enforceLicense(license.OpProducing)
+		cmdSync(cfg)
+	case 'q':
+		cmdStatus(cfg)
+	case 'm':
+		run.NeedRoot()
+		cmdMount(cfg, o.Operands)
+	case 'M':
+		run.NeedRoot()
+		cmdUnmount(cfg, o.Operands)
+	case 'a':
+		run.NeedRoot()
+		cmdActivate(cfg)
+	case 'A':
+		run.NeedRoot()
+		cmdDeactivate(cfg)
+	case 'x':
+		run.NeedRoot()
+		cmdRemove(cfg)
+	case 'I':
+		cmdMachineID()
+	case 'b':
+		enforceLicense(license.OpProducing)
+		cmdBackup(o)
+	case 'l':
+		cmdBackups(o)
+	case 'r':
+		cmdRmBackup(o)
+	case 'R':
+		cmdRestore(o)
 	default:
-		run.Die("未知命令 %s（用 -h 看帮助）", rest[0])
+		run.Die("未知操作 -%c（用 -h 查看用法）", o.Op)
 	}
 }

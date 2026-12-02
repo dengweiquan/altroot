@@ -71,7 +71,7 @@ func devOf(info os.FileInfo) (uint64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return st.Dev, true
+	return uint64(st.Dev), true
 }
 
 // estimateSpoolBytes estimates how much spool space one

@@ -3,29 +3,19 @@
 altbackup \- back up individual files and directories to an altserver, with chunk-level deduplication
 .SH SYNOPSIS
 .B altbackup
-.I name path
-.RI [ path... ]
-.RB [ \-\-exclude
-.IR pattern ]
-.RB [ \-\-no\-compress ]
-.RB [ \-\-force ]
-.I connection-flags
+.RI "\-s URL \-n NAME [\-x PATTERN]... [\-Cfiy] [\-t TOKEN] [\-P PIN] PATH..."
 .br
-.B altbackup list
-|
-.B files
-.I name
-|
-.B snapshots
-.I name
-|
-.B rm
-.I name
-.RI [ @snapshot ]
+.B altbackup
+.RI "\-l \-s URL [\-n NAME]"
 .br
-.B altbackup \-h
-|
-.B \-V
+.B altbackup
+.RI "\-e \-s URL \-n NAME"
+.br
+.B altbackup
+.RI "\-r \-s URL \-n NAME [\-S ID] [\-y]"
+.br
+.B altbackup
+.RI "\-h | \-V"
 .SH DESCRIPTION
 .B altbackup
 backs up individual files and directories to an
@@ -48,7 +38,7 @@ chunks from several sets of the same client are stored once.
 Chunks are stored per-client on the server (a client cannot
 tell whether a chunk exists in another client's pool), each
 gzip-compressed unless
-.B \-\-no\-compress
+.B \-C
 is given.
 .PP
 A run ends with a three-part account: the logical size of the
@@ -58,22 +48,22 @@ counterpart is
 .BR altrestore (1).
 .SH COMMANDS
 .TP
-.BI "altbackup " "name path..."
+.BI "altbackup \-s URL \-n " "name path..."
 Back up the given files/directories as file set
 .IR name .
 Directories are walked recursively. Non-regular files (devices,
 fifos, sockets) are skipped and reported; symlinks are recorded
 as links, never followed.
 .TP
-.B altbackup list
+.B altbackup \-l
 List this client's file sets with entry counts, logical sizes
 and stored (deduplicated, compressed) sizes. The super token
 lists every set, with owners.
 .TP
-.BI "altbackup files " name
+.BI "altbackup \-e \-n " name
 List the entries of one file set.
 .TP
-.BI "altbackup snapshots " name
+.BI "altbackup \-l \-n " name
 List the set's snapshots. Every backup of the set keeps one
 immutable snapshot, and the set name itself is the latest; a
 snapshot ID is the commit time in UTC (e.g.
@@ -86,56 +76,56 @@ whole-system sets, including the server-side retention policy
 /
 .BR ALTSERVER_SNAPSHOT_KEEP_DAYS ).
 .TP
-.BI "altbackup rm " name
+.BI "altbackup \-r \-n " name
 Delete a file set's manifest on the server. Its chunks become
 garbage and are reclaimed by the offline
-.B "altserver gc"
+.B "altserver \-G"
 command. As
-.BI "altbackup rm " name@snapshot-id
+.BI "altbackup \-r \-n " "name \-S snapshot-id"
 it deletes only that one snapshot of the set.
 .SH OPTIONS
 .TP
-.BI \-\-exclude " pattern"
+.BI \-x " pattern"
 Exclude matching paths (repeatable). An absolute pattern
 excludes its whole subtree; a relative pattern matches any path
 segment or trailing portion (a small gitignore subset).
 .TP
-.B \-\-no\-compress
+.B \-C
 Store chunks uncompressed (default: per-chunk gzip).
 .TP
-.B \-\-force
+.B \-f
 Overwrite an existing file set of the same name when committing.
 .TP
-.B \-\-server " url"
+.B \-s " url"
 The altserver address, e.g. https://host:8443. Required.
 .TP
-.BI \-\-token " token"
+.BI \-t " token"
 Access token; or the
 .B ALTROOT_TOKEN
 environment variable.
 .TP
-.BI \-\-pin " sha256"
+.BI \-P " sha256"
 Pin the server certificate's SHA-256 fingerprint. Without it,
 the first contact with a self-signed server asks for interactive
 confirmation and pins the fingerprint for later runs.
 .TP
-.B \-\-insecure
+.B \-i
 Do not verify the server certificate (not recommended).
 .TP
-.B \-y ", " \-\-yes
+.B \-y
 Skip confirmation prompts.
 .TP
 .B \-h ", " \-\-help
 Show a short help text.
 .TP
-.B \-V ", " \-\-version
+.B \-V
 Show version and licensing information.
 .SH LICENSING GATE
 .B altbackup
-is a producing operation and is gated exactly like
-.B "altroot clone"
+requires a license or evaluation period when creating a file set, like
+.B "altroot \-c"
 and
-.BR "altroot backup" :
+.BR "altroot \-b" :
 a valid license (perpetual or unexpired subscription, covering
 the current major version, bound to this host) or an unexpired
 evaluation period is required. There is no grace period.

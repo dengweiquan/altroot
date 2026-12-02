@@ -2,40 +2,20 @@
 .SH NAME
 altmount \- mount an altserver backup set or snapshot read-only on the server host, for inspection and single-file retrieval
 .SH SYNOPSIS
-.B altmount mount
-.I set\fR[\fB@\fIsnapshot\fR]
-.I mountpoint
-.RB [ \-\-data
-.IR dir ]
-.RB [ \-\-type
-.IR sys | fs ]
-.RB [ \-\-volume
-.IR name ]
-.RB [ \-\-cache\-mb
-.IR MB ]
+.B altmount
+.RI "\-m \-n NAME [\-S ID] [\-d DIR] [\-T sys|fs] [\-v VOL] [\-c MB] MOUNTPOINT"
 .br
-.B altmount prepare
-.I set\fR[\fB@\fIsnapshot\fR]
-.RB [ \-\-data
-.IR dir ]
-.RB [ \-\-type
-.IR sys | fs ]
-.RB [ \-\-volume
-.IR name ]
+.B altmount
+.RI "\-p \-n NAME [\-S ID] [\-d DIR] [\-T sys|fs] [\-v VOL]"
 .br
-.B altmount pins
-.RB [ \-\-data
-.IR dir ]
+.B altmount
+.RI "\-l [\-d DIR]"
 .br
-.B altmount release
-.I pin-id
-.RB [ \-\-data
-.IR dir ]
-.RB [ \-\-force ]
+.B altmount
+.RI "\-r [\-d DIR] [\-f] PIN"
 .br
-.B altmount \-h
-|
-.B \-V
+.B altmount
+.RI "\-h | \-V"
 .SH DESCRIPTION
 .B altmount
 is a local administrator tool for the
@@ -53,7 +33,7 @@ and
 .I esp
 where present; file sets mount directly under the mount
 point (no per-volume subdirectories).
-.B \-\-volume
+.B \-v
 mounts one volume directly under the mount point instead.
 .PP
 Only sets stored in the server data directory can be
@@ -77,7 +57,7 @@ for the newest snapshot, or an exact snapshot id.
 Prefix matching is not supported. A set name that exists
 in both the whole-system and the file-set namespaces
 requires
-.B \-\-type
+.B \-T
 to disambiguate; otherwise the ambiguity is reported as
 an error.
 .SH READ PATH AND INDEXING
@@ -100,7 +80,7 @@ to recover DataOff, uid, gid, device numbers, and sparse
 extents). If the catalog is missing or unreliable, mounting
 fails and reports that an explicit index build is needed:
 run
-.B altmount prepare
+.B altmount \-p
 to scan the volume once and write the index. Mounting
 never silently scans the whole stream on every read, and
 never re-scans per file read.
@@ -117,7 +97,7 @@ cannot be mounted in v1: mounting a set containing one
 fails with an explicit error naming the volume, and
 .B prepare
 on such a volume fails the same way. Use
-.B \-\-volume
+.B \-v
 to mount the mountable volumes of a mixed set
 individually.
 .SH FILE VIEW
@@ -166,7 +146,7 @@ inside a file's own sparse holes, which read as zeros.
 .SH RESOURCE BOUNDS
 Chunk reads go through a bounded cache (default 64 MiB,
 see
-.BR \-\-cache\-mb ),
+.BR \-c ),
 with concurrent fetches of the same chunk coalesced into
 one, fetch concurrency capped at 8, and one file
 descriptor per fetch (never held across fetches). A
@@ -196,7 +176,7 @@ pin lives until the last reader is gone.
 .PP
 If altmount is killed (SIGKILL) or the host crashes, the
 pin stays behind as a stale pin. List pins with
-.B altmount pins
+.B altmount \-l
 (active when the owning altmount process is alive;
 lingering when the owner is gone or unrecognizable but
 the mountpoint is still mounted; stale when the mount
@@ -204,10 +184,10 @@ is certainly gone), clean a lingering mountpoint with a
 normal
 .B umount
 if it is stale, and release the pin with
-.B altmount release
+.B altmount \-r
 .IR pin-id .
 Releasing an active or lingering pin is refused unless
-.B \-\-force
+.B \-f
 is given; forcing a live pin can let the server delete a
 snapshot that is still being read, so use it only for
 pins you have verified are dead.
@@ -232,25 +212,25 @@ at
 .IR /mnt/inspect :
 .PP
 .RS
-altmount mount debian12 /mnt/inspect
+altmount \-m \-n debian12 /mnt/inspect
 .RE
 .PP
 Mount one volume of an older snapshot, with a larger
 chunk cache:
 .PP
 .RS
-altmount mount debian12@20261025090000 /mnt/root \-\-volume lv-root \-\-cache-mb 256
+altmount \-m \-n debian12 \-S 20261025T090000Z \-v lv-root \-c 256 /mnt/root
 .RE
 .PP
 Build the mount index explicitly (after a catalog
 problem), then list and release pins:
 .PP
 .RS
-altmount prepare debian12
+altmount \-p \-n debian12
 .br
-altmount pins
+altmount \-l
 .br
-altmount release 9f2c1a4b7e5d0831
+altmount \-r 9f2c1a4b7e5d0831
 .RE
 .SH SEE ALSO
 .BR altserver (1),

@@ -644,7 +644,7 @@ func cmdDiskClone(cfg config.Config, target string, newVG string, yes bool, boot
 			run.Die("写入克隆指纹失败: %v", err)
 		}
 		umountDir(mnt)
-		run.Info("克隆指纹已写入（%s，日后可用 altroot clone -t %s --sync 增量同步）", cloneFPName, target)
+		run.Info("克隆指纹已写入（%s，日后可用 altroot -cu %s 增量同步）", cloneFPName, target)
 	}
 
 	rootLV := ""

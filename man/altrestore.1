@@ -3,32 +3,26 @@
 altrestore \- restore individual files and directories from an altserver file set
 .SH SYNOPSIS
 .B altrestore
-.IB name[@snapshot-id]
-.RI [ "path-prefix..." ]
-.RB [ \-\-to
-.IR dir ]
-.RB [ \-\-overwrite ]
-.I connection-flags
+.RI "\-s URL \-n NAME [\-S ID] [\-d DIR] [\-wiy] [\-t TOKEN] [\-P PIN] [PREFIX...]"
 .br
-.B altrestore \-h
-|
-.B \-V
+.B altrestore
+.RI "\-h | \-V"
 .SH DESCRIPTION
 .B altrestore
 restores entries of a file set created by
 .BR altbackup (1)
 from an
 .BR altserver (1).
-Appending
-.BI @ snapshot-id
-to the set name restores that snapshot instead of the latest
+Specify
+.BI \-S " snapshot-id"
+to restore a snapshot instead of the latest
 (see
-.BR "altbackup snapshots" );
+.BR "altbackup \-l \-n" );
 every backup of a set keeps one immutable snapshot.
 .PP
 Entries restore to their original absolute paths, or re-rooted
 under
-.B \-\-to .
+.B \-d .
 Giving one or more
 .I path-prefix
 arguments restores only the entries under those original paths.
@@ -37,7 +31,7 @@ arguments restores only the entries under those original paths.
 each is skipped and reported individually, and a closing summary
 prints the restored / skipped (already exists) / failed counts.
 Only
-.B \-\-overwrite
+.B \-w
 replaces existing files. Every file is assembled from its
 chunks into a temporary file and verified against its
 whole-file SHA-256 before it is moved into place, so a failed
@@ -47,40 +41,40 @@ are restored from the manifest; ownership is restored
 best-effort when running as root.
 .PP
 Restores are never blocked by licensing (like
-.B "altroot restore" ,
+.B "altroot \-R" ,
 getting data back takes precedence over any license state).
 .SH OPTIONS
 .TP
-.BI \-\-to " dir"
+.BI \-d " dir"
 Rebase the restore: entry
 .I /a/b
 lands at
 .IR dir/a/b .
 .TP
-.B \-\-overwrite
+.B \-w
 Replace files that already exist at the destination.
 .TP
-.B \-\-server " url"
+.B \-s " url"
 The altserver address, e.g. https://host:8443. Required.
 .TP
-.BI \-\-token " token"
+.BI \-t " token"
 Access token; or the
 .B ALTROOT_TOKEN
 environment variable.
 .TP
-.BI \-\-pin " sha256"
+.BI \-P " sha256"
 Pin the server certificate's SHA-256 fingerprint.
 .TP
-.B \-\-insecure
+.B \-i
 Do not verify the server certificate (not recommended).
 .TP
-.B \-y ", " \-\-yes
+.B \-y
 Skip confirmation prompts.
 .TP
 .B \-h ", " \-\-help
 Show a short help text.
 .TP
-.B \-V ", " \-\-version
+.B \-V
 Show version and licensing information.
 .SH EXIT STATUS
 0 when every selected entry was restored or skipped; 1 when at

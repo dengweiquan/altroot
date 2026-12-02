@@ -14,7 +14,7 @@ Type=simple
 # Deliberately NOT enabled by the package postinstall script:
 # fill in /etc/altroot/altclient.conf (SERVER_URL, TOKEN) first,
 # then: systemctl enable --now altclient
-ExecStart=/usr/sbin/altclient daemon
+ExecStart=/usr/sbin/altclient -D
 StateDirectory=altroot/altclient
 StateDirectoryMode=0755
 Restart=on-failure

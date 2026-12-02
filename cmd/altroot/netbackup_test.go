@@ -128,7 +128,7 @@ func TestCheckRestoreSpoolSpace(t *testing.T) {
 	msg := err.Error()
 	for _, want := range []string{
 		"恢复卷", "lv-root.tar.gz", diskbackup.Human(1 << 30), "/my/spool", diskbackup.Human(1 << 20),
-		"--spool-dir", "ALTROOT_SPOOL_DIR",
+		"请用 -o 或环境变量 ALTROOT_SPOOL_DIR",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q missing %q", msg, want)
@@ -173,7 +173,7 @@ func TestReassemblySpool(t *testing.T) {
 	}
 	msg := err.Error()
 	for _, want := range []string{
-		"恢复卷", "lv-root.tar.gz", flagDir, "--spool-dir", "ALTROOT_SPOOL_DIR",
+		"恢复卷", "lv-root.tar.gz", flagDir, "请用 -o 或环境变量 ALTROOT_SPOOL_DIR",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q missing %q", msg, want)
@@ -182,15 +182,18 @@ func TestReassemblySpool(t *testing.T) {
 }
 
 func TestParseNetFlagsSpoolDir(t *testing.T) {
-	f := parseNetFlags([]string{
-		"--server", "http://127.0.0.1:1", "--token", "t",
-		"--spool-dir", "/x/y",
-	}, false)
-	if f.spoolDir != "/x/y" {
-		t.Fatalf("spoolDir = %q, want /x/y", f.spoolDir)
+	o, err := Parse([]string{"-b", "-s", "http://127.0.0.1:1", "-t", "t", "-o", "/x/y", "-n", "set1"})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
 	}
-	f = parseNetFlags([]string{"--server", "http://127.0.0.1:1", "--token", "t"}, false)
-	if f.spoolDir != "" {
+	if f := netFlagsOf(o); f.spoolDir != "/x/y" || f.name != "set1" || f.server != "http://127.0.0.1:1" {
+		t.Fatalf("netFlags = %+v", f)
+	}
+	o, err = Parse([]string{"-b", "-s", "http://127.0.0.1:1", "-t", "t", "-n", "set1"})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if f := netFlagsOf(o); f.spoolDir != "" {
 		t.Fatalf("spoolDir = %q, want empty", f.spoolDir)
 	}
 }

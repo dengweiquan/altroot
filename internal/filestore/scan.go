@@ -66,7 +66,7 @@ func MatchExclude(patterns []string, absPath string) bool {
 // setuid/setgid/sticky) from a FileInfo.
 func unixMode(fi os.FileInfo) uint32 {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return st.Mode & 0o7777
+		return uint32(st.Mode & 0o7777)
 	}
 	return uint32(fi.Mode().Perm())
 }

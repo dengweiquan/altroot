@@ -16,141 +16,141 @@
 // after the FUSE session has fully ended and every in-flight
 // read has drained — a lazy unmount detaches the mountpoint
 // but does not release the pin. A pin left behind by a killed
-// altmount is stale; `altmount pins` lists pins and
-// `altmount release` removes one (refusing live ones unless
-// --force is given).
+// altmount is stale; `altmount -l` lists pins and
+// `altmount -r` removes one (refusing live ones unless
+// -f is given).
 package main
 
 import (
-	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/dengweiquan/altroot/internal/altmount"
 	"github.com/dengweiquan/altroot/internal/backup"
+	"github.com/dengweiquan/altroot/internal/cliopt"
 )
 
 // version is the tool version. It is set to the in-development
 // 1.10.0 line; the release process finalizes it (like the
 // other tools' version constants) at release time.
-const version = "1.11.0"
+const version = "1.12.0"
 
 const defaultDataDir = "/var/lib/altrootserver"
 
 func usage() {
-	fmt.Print(`用法: altmount <命令> [选项]
-
-  altmount mount <集名>[@快照] <挂载点> [--data 目录] [--type sys|fs]
-             [--volume 卷名] [--cache-mb MB]
-      只读挂载一个备份集快照。缺省挂整个集的最新快照，每卷一个子目录
-      （lv-root/、boot/、esp/）；--volume 只挂单个卷。挂载期间快照受
-      保护：服务器拒绝删除它，保留策略跳过它，GC 不回收它的块。
-      挂载在前台运行，Ctrl+C 或 SIGTERM 干净卸载并释放保护。
-
-  altmount prepare <集名>[@快照] [--data 目录] [--type sys|fs] [--volume 卷名]
-      显式生成挂载索引（全卷扫描，写入快照目录旁的缓存）。没有目录
-      索引、或索引不可靠时，mount 会拒绝并提示先跑本命令；文件集
-      不需要预生成索引。
-
-  altmount pins [--data 目录]
-      列出全部挂载保护 pin（活动/残留状态）。
-
-  altmount release <pin-id> [--data 目录] [--force]
-      手动释放一个 pin（用于 kill -9 等残留场景）。活动的 pin 缺省
-      拒绝释放，--force 可强制。
-
-  altmount -V | --version    显示版本
-  altmount -h | --help       显示本帮助
-
-说明：
-  - 只挂服务器数据目录中的集/快照；挂载只读（ro,nodev,nosuid,noexec），
-    仅挂载者可见（不开 allow_other），全部修改按只读拒绝。
-  - v1 不拼可 chroot 的完整根目录；符号链接目标保持原文。
-  - 整流 gzip 卷（本地/blob 模式）没有随机访问索引，v1 明确拒绝挂载。
-  - 挂载可读不等于元数据可完整还原：ACL/xattr 不通过挂载呈现，
-    用 rsync -aHAX 从挂载点拷贝不能承诺完整还原全部元数据。
+	fmt.Print(`用法:
+  altmount -m -n NAME [-S ID] [-d DIR] [-T sys|fs] [-v VOL] [-c MB] MOUNTPOINT
+  altmount -p -n NAME [-S ID] [-d DIR] [-T sys|fs] [-v VOL]
+  altmount -l [-d DIR]
+  altmount -r [-d DIR] [-f] PIN
+  -h, --help   显示帮助；-V 显示版本。
+  -m 只读挂载；-p 生成索引；-l 列出保护 pin；-r 释放 pin。
 `)
 }
 
+var cliSpec = cliopt.Spec{Command: "altmount", ShortHelp: true, Arity: map[rune]int{'h': 0, 'V': 0, 'm': 0, 'p': 0, 'l': 0, 'r': 0, 'n': 1, 'S': 1, 'd': 1, 'T': 1, 'v': 1, 'c': 1, 'f': 0}}
+
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-	args := os.Args[1:]
-	if len(args) == 0 {
-		usage()
-		os.Exit(2)
+	if len(os.Args) > 1 {
+		if hint := map[string]string{"mount": "-m -n NAME MOUNTPOINT", "prepare": "-p -n NAME", "pins": "-l", "release": "-r PIN"}[os.Args[1]]; hint != "" {
+			fatal(fmt.Errorf("use altmount %s", hint))
+		}
 	}
-	switch args[0] {
-	case "-h", "--help", "help":
-		usage()
-	case "-V", "--version":
-		fmt.Printf("altmount %s\n", version)
-	case "mount":
-		mountCmd(args[1:])
-	case "prepare":
-		prepareCmd(args[1:])
-	case "pins":
-		pinsCmd(args[1:])
-	case "release":
-		releaseCmd(args[1:])
+	args, err := cliSpec.Scan(os.Args[1:])
+	if err != nil {
+		fatal(err)
+	}
+	var action rune
+	for _, r := range "hmplrV" {
+		if args.Has(r) {
+			if action != 0 {
+				fatal(fmt.Errorf("只允许一个操作"))
+			}
+			action = r
+		}
+	}
+	value := func(r rune) string { v, _ := args.One(r); return v }
+	allowed := ""
+	want := 0
+	switch action {
+	case 'h', 'V':
+	case 'm':
+		allowed = "nSdTvc"
+		want = 1
+	case 'p':
+		allowed = "nSdTv"
+	case 'l':
+		allowed = "d"
+	case 'r':
+		allowed = "df"
+		want = 1
 	default:
-		fmt.Fprintf(os.Stderr, "未知命令 %q（用 -h 看帮助）\n", args[0])
+		usage()
 		os.Exit(2)
 	}
-}
-
-// splitSet parses "name[@snapshot]".
-func splitSet(s string) (name, snapshot string, err error) {
-	if s == "" {
-		return "", "", fmt.Errorf("集名不能为空")
-	}
-	if i := strings.Index(s, "@"); i >= 0 {
-		name, snapshot = s[:i], s[i+1:]
-	} else {
-		name = s
-	}
-	if name == "" {
-		return "", "", fmt.Errorf("集名不能为空")
-	}
-	return name, snapshot, nil
-}
-
-// alreadyMounted reports whether mountpoint is already a
-// mountpoint (per /proc/mounts).
-func alreadyMounted(mountpoint string) bool {
-	return altmount.MountpointMounted(mountpoint)
-}
-
-func mountCmd(args []string) {
-	fs := flag.NewFlagSet("mount", flag.ExitOnError)
-	data := fs.String("data", defaultDataDir, "服务器数据目录")
-	kind := fs.String("type", "", "集类型：sys（整盘）| fs（文件集），缺省自动判断")
-	volume := fs.String("volume", "", "只挂单个卷（lv-root、boot、esp 或 payload 文件名）")
-	cacheMB := fs.Int("cache-mb", 64, "解压块缓存上限（MiB）")
-	flagArgs, rest := splitArgs(args, map[string]bool{"h": true, "help": true})
-	_ = fs.Parse(flagArgs)
-	if len(rest) != 2 {
-		fmt.Fprintln(os.Stderr, "用法: altmount mount <集名>[@快照] <挂载点> [选项]")
+	if len(args.Operands) != want || want == 1 && args.Operands[0] == "" {
+		usage()
 		os.Exit(2)
 	}
-	name, snapshot, err := splitSet(rest[0])
-	if err != nil {
-		fatal(err)
+	for _, opt := range args.Options {
+		if opt.Rune == action {
+			continue
+		}
+		ok := false
+		for _, r := range allowed {
+			if r == opt.Rune {
+				ok = true
+			}
+		}
+		if !ok {
+			fatal(fmt.Errorf("选项 -%c 不适用于 -%c", opt.Rune, action))
+		}
 	}
-	mountpoint, err := filepath.Abs(rest[1])
-	if err != nil {
-		fatal(err)
+	name, snapshot, kind, volume, data := value('n'), value('S'), value('T'), value('v'), value('d')
+	if data == "" {
+		data = defaultDataDir
 	}
-	if *cacheMB < 1 || *cacheMB > 4096 {
-		fatal(fmt.Errorf("--cache-mb 须在 1..4096 之间"))
+	if (action == 'm' || action == 'p') && !backup.ValidName(name) {
+		fatal(fmt.Errorf("-n 需要有效集名"))
 	}
-	runMount(*data, name, snapshot, *kind, *volume, mountpoint, int64(*cacheMB)<<20)
+	if args.Has('S') && !backup.ValidSnapshotID(snapshot) {
+		fatal(fmt.Errorf("-S 需要有效快照 ID"))
+	}
+	switch action {
+	case 'h':
+		usage()
+	case 'V':
+		fmt.Printf("altmount %s\n", version)
+	case 'm':
+		cache := 64
+		if args.Has('c') {
+			cache, err = strconv.Atoi(value('c'))
+			if err != nil || cache < 1 || cache > 4096 {
+				fatal(fmt.Errorf("-c 须在 1..4096 之间"))
+			}
+		}
+		point, err := filepath.Abs(args.Operands[0])
+		if err != nil {
+			fatal(err)
+		}
+		runMount(data, name, snapshot, kind, volume, point, int64(cache)<<20)
+	case 'p':
+		prepareCmd(data, name, snapshot, kind, volume)
+	case 'l':
+		pinsCmd(data)
+	case 'r':
+		releaseCmd(data, args.Operands[0], args.Has('f'))
+	}
 }
+
+func alreadyMounted(mountpoint string) bool { return altmount.MountpointMounted(mountpoint) }
 
 func runMount(data, name, snapshot, kind, volume, mountpoint string, cacheBytes int64) {
 	logf := func(format string, args ...any) {
@@ -185,7 +185,7 @@ func runMount(data, name, snapshot, kind, volume, mountpoint string, cacheBytes 
 	}
 	releasePin := func() {
 		if err := backup.RemovePin(data, pin.ID); err != nil {
-			log.Printf("释放 pin 失败（请用 altmount release %s 手工释放）: %v", pin.ID, err)
+			log.Printf("释放 pin 失败（请用 altmount -r %s 手工释放）: %v", pin.ID, err)
 		}
 	}
 
@@ -199,7 +199,7 @@ func runMount(data, name, snapshot, kind, volume, mountpoint string, cacheBytes 
 	if rs.Kind == "fs" {
 		if volume != "" {
 			releasePin()
-			fatal(fmt.Errorf("文件集没有卷的概念，--volume 只适用于整盘集"))
+			fatal(fmt.Errorf("文件集没有卷的概念，-v 只适用于整盘集"))
 		}
 		idx, _, err := altmount.LoadFsIndex(data, rs)
 		if err != nil {
@@ -281,22 +281,8 @@ func runMount(data, name, snapshot, kind, volume, mountpoint string, cacheBytes 
 	log.Printf("已卸载 %s，pin 已释放。%s", mountpoint, metrics.String())
 }
 
-func prepareCmd(args []string) {
-	fs := flag.NewFlagSet("prepare", flag.ExitOnError)
-	data := fs.String("data", defaultDataDir, "服务器数据目录")
-	kind := fs.String("type", "", "集类型：sys（整盘）| fs（文件集），缺省自动判断")
-	volume := fs.String("volume", "", "只准备单个卷（lv-root、boot、esp 或 payload 文件名）")
-	flagArgs, rest := splitArgs(args, map[string]bool{"h": true, "help": true})
-	_ = fs.Parse(flagArgs)
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "用法: altmount prepare <集名>[@快照] [选项]")
-		os.Exit(2)
-	}
-	name, snapshot, err := splitSet(rest[0])
-	if err != nil {
-		fatal(err)
-	}
-	rs, err := altmount.ResolveSet(*data, name, snapshot, *kind)
+func prepareCmd(data, name, snapshot, kind, volume string) {
+	rs, err := altmount.ResolveSet(data, name, snapshot, kind)
 	if err != nil {
 		fatal(err)
 	}
@@ -304,12 +290,12 @@ func prepareCmd(args []string) {
 		fmt.Println("文件集不需要预生成索引（清单本身就是索引），无需 prepare")
 		return
 	}
-	store := altmount.NewChunkStore(*data)
+	store := altmount.NewChunkStore(data)
 	cache := altmount.NewBlockCache(0, 0)
 	metrics := &altmount.Metrics{}
 	// Resolve the volume list from the manifest (prepare
 	// builds by scan, so it needs no catalog).
-	vols, err := altmount.PrepareSysVolumes(*data, rs, *volume, store, cache, metrics)
+	vols, err := altmount.PrepareSysVolumes(data, rs, volume, store, cache, metrics)
 	if err != nil {
 		fatal(err)
 	}
@@ -322,12 +308,8 @@ func prepareCmd(args []string) {
 	}
 }
 
-func pinsCmd(args []string) {
-	fs := flag.NewFlagSet("pins", flag.ExitOnError)
-	data := fs.String("data", defaultDataDir, "服务器数据目录")
-	flagArgs, _ := splitArgs(args, map[string]bool{"h": true, "help": true})
-	_ = fs.Parse(flagArgs)
-	pins := backup.ListPins(*data)
+func pinsCmd(data string) {
+	pins := backup.ListPins(data)
 	if len(pins) == 0 {
 		fmt.Println("无挂载保护 pin")
 		return
@@ -348,61 +330,23 @@ func pinsCmd(args []string) {
 	}
 }
 
-func releaseCmd(args []string) {
-	fs := flag.NewFlagSet("release", flag.ExitOnError)
-	data := fs.String("data", defaultDataDir, "服务器数据目录")
-	force := fs.Bool("force", false, "强制释放活动的 pin")
-	flagArgs, rest := splitArgs(args, map[string]bool{"h": true, "help": true, "force": true})
-	_ = fs.Parse(flagArgs)
-	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "用法: altmount release <pin-id> [选项]")
-		os.Exit(2)
-	}
-	id := rest[0]
-	p, ok := backup.FindPin(*data, id)
+func releaseCmd(data, id string, force bool) {
+	p, ok := backup.FindPin(data, id)
 	if !ok {
 		fatal(fmt.Errorf("pin %q 不存在", id))
 	}
-	if !*force {
+	if !force {
 		switch altmount.PinState(p) {
 		case altmount.PinActive:
-			fatal(fmt.Errorf("pin %q 仍活动（进程 %d 在运行，挂载点 %s）；确认已失效请用 --force", id, p.PID, p.Mountpoint))
+			fatal(fmt.Errorf("pin %q 仍活动（进程 %d 在运行，挂载点 %s）；确认已失效请用 -f", id, p.PID, p.Mountpoint))
 		case altmount.PinLingering:
-			fatal(fmt.Errorf("pin %q 的挂载点 %s 仍存在（进程 %d 已死或无法确认）；请先 umount 该挂载点再 release，确认后也可用 --force", id, p.Mountpoint, p.PID))
+			fatal(fmt.Errorf("pin %q 的挂载点 %s 仍存在（进程 %d 已死或无法确认）；请先 umount 该挂载点再 release，确认后也可用 -f", id, p.Mountpoint, p.PID))
 		}
 	}
-	if err := backup.RemovePin(*data, id); err != nil {
+	if err := backup.RemovePin(data, id); err != nil {
 		fatal(err)
 	}
 	fmt.Printf("pin %q 已释放（集 %s，快照 %s）\n", id, p.Set, p.Snapshot)
-}
-
-// splitArgs partitions a subcommand's arguments into flag
-// tokens and positional tokens, so flags may appear before,
-// between, or after positionals (Go's flag package stops
-// at the first positional, which would reject the natural
-// form `mount SET POINT --data DIR`). boolFlags names the
-// flags that take no value (including -h/-help); every
-// other flag consumes the following token unless it uses
-// the --flag=value form.
-func splitArgs(args []string, boolFlags map[string]bool) (flags, pos []string) {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if !strings.HasPrefix(a, "-") || a == "-" {
-			pos = append(pos, a)
-			continue
-		}
-		flags = append(flags, a)
-		name := strings.TrimLeft(a, "-")
-		if idx := strings.Index(name, "="); idx >= 0 {
-			continue
-		}
-		if !boolFlags[name] && i+1 < len(args) {
-			i++
-			flags = append(flags, args[i])
-		}
-	}
-	return flags, pos
 }
 
 func fatal(err error) {

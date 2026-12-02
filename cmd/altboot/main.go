@@ -3,8 +3,8 @@
 //	altboot                 show current primary/alternate boot settings
 //	altboot -p <target>      set primary boot target
 //	altboot -a <target>      set alternate boot target
-//	altboot --next <target>  boot target for the next boot only
-//	altboot --delete <num|label>  delete one UEFI boot entry
+//	altboot -N <target>  boot target for the next boot only
+//	altboot -r <num|label>  delete one UEFI boot entry
 //	altboot cleanup          preview and remove stale/duplicate entries
 //	altboot export|import    back up / restore the disk boot entries as JSON
 //
@@ -24,66 +24,21 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dengweiquan/altroot/internal/cliopt"
 	"github.com/dengweiquan/altroot/internal/distro"
 	"github.com/dengweiquan/altroot/internal/grub"
 	"github.com/dengweiquan/altroot/internal/run"
 )
 
-const version = "1.11.0"
+const version = "1.12.0"
 
 const espGUID = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 
 func usage() {
-	if run.English {
-		fmt.Print(`Usage: altboot [-p|-a|--next] <target> | altboot [--all] | altboot <command>
-  (no arguments)    Show the boot settings (disk boot entries only by default)
-  --all             In the listing, also show non-disk entries (PXE/USB/shell...)
-  -p <target>       Set the primary boot target
-  -a <target>       Set the alternate boot target (UEFI: second in BootOrder)
-  --next <target>   Affect only the next boot; the default is unchanged
-  --delete <num|label>
-                    Delete one UEFI boot entry (the current entry is refused)
-  -y, --yes         Skip the confirmation prompt
-  -h, --help        Show this help
-  -V, --version     Show version
-
-Commands:
-  cleanup           Preview and delete stale/duplicate UEFI boot entries
-  export <file|->   Export the disk boot entries as JSON
-  import <file|->   Recreate boot entries on this machine from an export
-
-Note: for a GRUB-layer target, if GRUB_DEFAULT is not "saved", altboot
-asks first and then sets it and regenerates grub.cfg automatically.
-
-<target>:
-  /dev/sda          A disk — the UEFI layer (adjusts BootOrder)
-  "CentOS Linux 7 (Core) (altroot)"
-                    A GRUB menu entry title (or number) — the GRUB layer
-`)
-		return
-	}
-	fmt.Print(`用法: altboot [-p|-a|--next] <目标> | altboot [--all] | altboot <子命令>
-  无参数            显示启动设置（默认只列硬盘启动项）
-  --all             列表时连非硬盘项（PXE/USB/Shell 等）一起显示
-  -p <目标>         设主启动目标
-  -a <目标>         设备用启动目标（UEFI 层放到 BootOrder 第二位）
-  --next <目标>     只影响下一次启动，不改默认设置
-  --delete <编号|标签> 删除一个 UEFI 启动项（拒绝删除当前启动项）
-  -y, --yes         跳过二次确认
-  -h, --help        显示本帮助
-  -V, --version     显示版本
-
-子命令:
-  cleanup           预览并清理失效/重复的 UEFI 启动项
-  export <文件|->   把硬盘启动项导出为 JSON
-  import <文件|->   按导出的 JSON 在本机重建启动项
-
-注: GRUB 层目标在 GRUB_DEFAULT 非 saved 时，会先确认再自动设置并重新生成 grub.cfg。
-
-<目标>:
-  /dev/sda          磁盘，走 UEFI 层（调整 BootOrder）
-  "CentOS Linux 7 (Core) (altroot)"
-                    GRUB 菜单项标题（或编号），走 GRUB 层
+	fmt.Print(`Usage: altboot [-A] | [-y] {-p|-a|-N|-r} TARGET | [-y] -c | {-e|-I} FILE
+  -A lists all entries; -N selects the next boot only; -r deletes an entry.
+  -c cleans stale entries; -e exports; -I imports; -y skips confirmations.
+  -h, --help   Show help.  -V   Show version.
 `)
 }
 
@@ -637,7 +592,7 @@ func cmdShow(all bool) {
 				fmt.Println(formatEntryLine(e, all))
 			}
 			if hidden > 0 {
-				fmt.Printf(run.Tr("（另有 %d 个非硬盘启动项已隐藏，加 --all 显示全部）")+"\n", hidden)
+				fmt.Printf(run.Tr("（另有 %d 个非硬盘启动项已隐藏，加 -A 显示全部）")+"\n", hidden)
 			}
 			fmt.Println("BootOrder:", strings.Join(st.Order, ","))
 		} else {
@@ -680,46 +635,60 @@ func cmdShow(all bool) {
 
 // ---------- 主流程 ----------
 
+var cliSpec = cliopt.Spec{Command: "altboot", ShortHelp: true, Arity: map[rune]int{'h': 0, 'V': 0, 'A': 0, 'p': 0, 'a': 0, 'N': 0, 'r': 0, 'c': 0, 'e': 0, 'I': 0, 'y': 0}}
+
 func main() {
-	run.InitLog("/var/log/altboot.log")
-	mode := "show"
-	target := ""
-	showAll := false
-	args := os.Args[1:]
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "-p":
-			mode, target = "primary", nextArg(args, &i, "-p")
-		case "-a":
-			mode, target = "alternate", nextArg(args, &i, "-a")
-		case "--next":
-			mode, target = "next", nextArg(args, &i, "--next")
-		case "--delete":
-			mode, target = "delete", nextArg(args, &i, "--delete")
-		case "cleanup":
-			mode = "cleanup"
-		case "export":
-			mode, target = "export", nextArg(args, &i, "export")
-		case "import":
-			mode, target = "import", nextArg(args, &i, "import")
-		case "--all":
-			showAll = true
-		case "-y", "--yes":
-			os.Setenv("ALTBOOT_YES", "1")
-		case "-h", "--help":
-			usage()
-			return
-		case "-V", "--version":
-			run.PrintVersion("altboot", version)
-			return
-		default:
-			run.Die("未知参数 %s（用 -h 看帮助）", args[i])
+	if len(os.Args) > 1 {
+		if hint := map[string]string{"--all": "-A", "--next": "-N TARGET", "--delete": "-r ENTRY", "cleanup": "-c", "export": "-e FILE", "import": "-I FILE", "--version": "-V"}[os.Args[1]]; hint != "" {
+			run.Die("use altboot %s", hint)
 		}
+	}
+	args, err := cliSpec.Scan(os.Args[1:])
+	if err != nil {
+		run.Die("%v; use altboot -h for the new syntax", err)
+	}
+	if args.Has('h') || args.Has('V') {
+		if len(args.Options) != 1 || len(args.Operands) != 0 {
+			run.Die("Use -h or -V on its own")
+		}
+		if args.Has('h') {
+			usage()
+		} else {
+			run.PrintVersion("altboot", version)
+		}
+		return
+	}
+	mode, target, showAll := "show", "", args.Has('A')
+	for _, opt := range args.Options {
+		if opt.Rune == 'A' || opt.Rune == 'y' {
+			continue
+		}
+		if mode != "show" {
+			run.Die("Only one boot operation is allowed")
+		}
+		mode = map[rune]string{'p': "primary", 'a': "alternate", 'N': "next", 'r': "delete", 'c': "cleanup", 'e': "export", 'I': "import"}[opt.Rune]
+	}
+	want := 1
+	if mode == "show" || mode == "cleanup" {
+		want = 0
+	}
+	if len(args.Operands) != want || (showAll && mode != "show") {
+		run.Die("用法: altboot [-y] {-p|-a|-N|-r} TARGET；其他操作请用 -h 查询新写法")
+	}
+	if want == 1 {
+		target = args.Operands[0]
+		if target == "" {
+			run.Die("Target must not be empty")
+		}
+	}
+	run.InitLog("/var/log/altboot.log")
+	if args.Has('y') {
+		os.Setenv("ALTBOOT_YES", "1")
 	}
 
 	run.NeedRoot()
 	// Entry-mutating verbs are gated (and start the evaluation
-	// period on first use); boot-selection verbs (-p/--next) and
+	// period on first use); boot-selection verbs (-p/-N) and
 	// read-only verbs never reach the gate. The gate runs after
 	// the root check so a run that dies on privileges does not
 	// start the clock without doing any work.
@@ -820,12 +789,4 @@ func main() {
 		}
 		run.Info("下次启动将进入 '%s'，之后恢复默认", title)
 	}
-}
-
-func nextArg(args []string, i *int, flag string) string {
-	if *i+1 >= len(args) {
-		run.Die("%s 缺目标", flag)
-	}
-	*i++
-	return args[*i]
 }
