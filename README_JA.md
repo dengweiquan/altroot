@@ -13,9 +13,9 @@ Linux 整盘クローンとリカバリツール **altroot** のオープンソ�
 
 **無料**（ライセンスファイル不要、期限なし、ホスト绑定なし）：
 
-- ローカル整盘クローン（`altroot clone -t /dev/sdX`）
+- ローカル整盘クローン（`altroot -c /dev/sdX`）
 - ローカルバックアップとリストア
-- 同一ディスク内スナップショット（`altroot snapshot create|sync|activate|remove`）
+- 同一ディスク内スナップショット（`altroot -C|-U|-a|-x`）
 - 起動先の切り替え（`altboot -p /dev/sdX`）
 
 **エンタープライズ**（本リポジトリには含まれません）：
@@ -36,11 +36,14 @@ Linux 整盘クローンとリカバリツール **altroot** のオープンソ�
 
 ## インストール
 
-[GitHub Releases](https://github.com/dengweiquan/altroot/releases) からパッケージをダウンロードし、SHA-256 を確認してからインストールしてください：
+[GitHub Releases](https://github.com/dengweiquan/altroot/releases) からパッケージをダウンロードし、SHA-256（current.json に記載のチェックサム）を確認してからインストールしてください：
 
 ```bash
-sudo dpkg -i altroot_1.11.0-1_amd64.deb   # Debian / Ubuntu
-sudo dnf install ./altroot-1.11.0-1.x86_64.rpm  # RHEL 系
+sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu、amd64
+sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu、arm64
+sudo apt-get install -f -y                # dpkg が依存関係不足を報告した場合
+sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL 系、x86_64
+sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL 系、aarch64
 ```
 
 詳細は [docs/manual.md](docs/manual.md)（中国語）を参照してください。

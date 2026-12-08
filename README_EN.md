@@ -26,11 +26,11 @@ The following are **Enterprise** products and are **not** in this repository:
 
 ## The six tools
 
-- **`altroot`**: whole-disk clone, same-disk snapshot, whole-disk backup/restore (to altserver or a local directory). Minimal surface: `altroot clone -t /dev/sdX`, `altroot snapshot create|sync|activate|remove`, `altroot backup|restore|backups --server <URL>`.
-- **`altboot`**: boot target management. Switch by disk at the UEFI layer (`-p /dev/sdX`) or by menu entry at the GRUB layer; `--next` affects only the next boot; also stale-entry cleanup and export/import.
-- **`altbackup`**: file-level backup. Back up files/directories into a file set, uploading only blocks the server does not already have: `altbackup <set> <paths...>`.
-- **`altrestore`**: file-level restore. Restore by set name (optionally `@<snapshot-id>`) to the original path or a changed root; never overwrites existing files by default.
-- **`altclient`**: policy executor. A systemd daemon that runs backups (whole-disk and file sets) on the schedule the server sends and reports each run; also a unified query surface: `altclient backups|jobs|run`.
+- **`altroot`**: whole-disk clone, same-disk snapshot, whole-disk backup/restore (to altserver or a local directory). Minimal surface: `altroot -c /dev/sdX`, `altroot -C|-U|-a|-x`, `altroot -b|-R|-l -s <URL>`.
+- **`altboot`**: boot target management. Switch by disk at the UEFI layer (`-p /dev/sdX`) or by menu entry at the GRUB layer; `-N` affects only the next boot; also stale-entry cleanup and export/import.
+- **`altbackup`**: file-level backup. Back up files/directories into a file set, uploading only blocks the server does not already have: `altbackup -s <URL> -n <set> <paths...>`.
+- **`altrestore`**: file-level restore. Restore by set name to the original path or a changed root; never overwrites existing files by default: `altrestore -s <URL> -n <set> [-S <snapshot-id>] [-d <dir>]`.
+- **`altclient`**: policy executor. A systemd daemon that runs backups (whole-disk and file sets) on the schedule the server sends and reports each run; also a unified query surface: `altclient -l|-j|-e <policy>`.
 - **`altmount`**: read-only mount. Mount a set/snapshot as a directory for inspection and single-file retrieval (one subdirectory per volume, or a single volume); covers file sets and CAS tar volumes, not whole-volume restore; snapshots under mount are pin-protected.
 
 ## Topology
@@ -61,29 +61,33 @@ Key points: backup data flows only from client to server (token auth + pinned se
 
 ## Install
 
-Download the package for your distro and architecture from [GitHub Releases](https://github.com/dengweiquan/altroot/releases). Verify the SHA-256 checksum (shown on the release page) before installing:
+Download the package for your distro and architecture from [GitHub Releases](https://github.com/dengweiquan/altroot/releases). Verify the SHA-256 checksum (listed in the current.json release asset) before installing:
 
 ```bash
-sudo dpkg -i altroot_1.11.0-1_amd64.deb   # Debian / Ubuntu
-sudo dnf install ./altroot-1.11.0-1.x86_64.rpm  # RHEL family
+sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu, amd64
+sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu, arm64
+sudo apt-get install -f -y                # if dpkg reports missing dependencies
+sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL family, x86_64
+sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL family, aarch64
 ```
 
 ## Quick start
 
 ```bash
 # 1) Whole-disk clone, minimal loop
-sudo altroot clone -t /dev/sdb -y     # clone the running system disk to /dev/sdb
-sudo altboot -p /dev/sdb -y           # switch the primary boot disk to the clone
+sudo altroot -c -y /dev/sdb     # clone the running system disk to /dev/sdb
+sudo altboot -py /dev/sdb           # switch the primary boot disk to the clone
 reboot                                # boots from the clone disk
 
 # 2) Same-disk snapshot: a rollback point before an upgrade
-sudo altroot snapshot create
-sudo altroot snapshot sync            # incrementally sync the snapshot
-sudo altroot snapshot activate        # switch to the snapshot to roll back
+sudo altroot -C                 # create a snapshot
+sudo altroot -U                 # incrementally sync the snapshot
+sudo altroot -a                 # switch to the snapshot to roll back
 
 # 3) Local backup and restore (no server needed)
-sudo altroot backup --to /data/backups
-sudo altroot restore --from /data/backups
+sudo altroot -b -d /data/backups -n myhost   # back up to a local directory, set name myhost
+sudo altroot -l -d /data/backups             # list local backup sets
+sudo altroot -R -d /data/backups -n myhost /dev/sdb  # restore set myhost to /dev/sdb
 ```
 
 Full usage: [docs/manual.md](docs/manual.md) (Chinese). Compatibility scope: see the docs page on the website.

@@ -26,11 +26,11 @@ Linux 整盘克隆与恢复工具的**开源客户端**，Apache License 2.0。�
 
 ## 六件套
 
-- **`altroot`**：整盘克隆、同盘快照、整盘备份/恢复（到 altserver 或本地目录）。最小命令面：`altroot clone -t /dev/sdX`、`altroot snapshot create|sync|activate|remove`、`altroot backup|restore|backups --server <URL>`。
-- **`altboot`**：启动目标管理。UEFI 层按盘切换（`-p /dev/sdX`）、GRUB 层按菜单项切换，`--next` 只影响下一次启动，另有失效项清理与导出/导入。
-- **`altbackup`**：文件级备份。把文件/目录备成文件集，只传服务器缺失的块：`altbackup <集名> <路径...>`。
-- **`altrestore`**：文件级恢复。按集名（可带 `@<快照ID>`）恢复到原路径或改根目录，默认不覆盖已有文件。
-- **`altclient`**：策略执行端。systemd 常驻，按 server 下发的策略到点执行备份（整盘与文件集）并回报结果；另有统一查询面：`altclient backups|jobs|run`。
+- **`altroot`**：整盘克隆、同盘快照、整盘备份/恢复（到 altserver 或本地目录）。最小命令面：`altroot -c /dev/sdX`、`altroot -C|-U|-a|-x`、`altroot -b|-R|-l -s <URL>`。
+- **`altboot`**：启动目标管理。UEFI 层按盘切换（`-p /dev/sdX`）、GRUB 层按菜单项切换，`-N` 只影响下一次启动，另有失效项清理与导出/导入。
+- **`altbackup`**：文件级备份。把文件/目录备成文件集，只传服务器缺失的块：`altbackup -s <URL> -n <集名> <路径...>`。
+- **`altrestore`**：文件级恢复。按集名恢复到原路径或改根目录，默认不覆盖已有文件：`altrestore -s <URL> -n <集名> [-S <快照ID>] [-d <目录>]`。
+- **`altclient`**：策略执行端。systemd 常驻，按 server 下发的策略到点执行备份（整盘与文件集）并回报结果；另有统一查询面：`altclient -l|-j|-e <策略>`。
 - **`altmount`**：只读挂载。把集/快照挂成目录查验、单文件取出（整集固定快照、每卷一个子目录，也可指定单卷）；覆盖文件集与 CAS tar 卷，不整卷恢复；挂载期快照受 pin 保护。
 
 ## 拓扑结构
@@ -60,29 +60,33 @@ Linux 整盘克隆与恢复工具的**开源客户端**，Apache License 2.0。�
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/dengweiquan/altroot/releases) 下载对应发行版与架构的安装包，下载后先校验 SHA-256（见 Release 页的校验值），一致再安装：
+从 [GitHub Releases](https://github.com/dengweiquan/altroot/releases) 下载对应发行版与架构的安装包，下载后先校验 SHA-256（校验值见 Release 资产 current.json），一致再安装：
 
 ```bash
-sudo dpkg -i altroot_1.11.0-1_amd64.deb   # Debian / Ubuntu
-sudo dnf install ./altroot-1.11.0-1.x86_64.rpm  # RHEL 系
+sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu，amd64
+sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu，arm64
+sudo apt-get install -f -y                # 如 dpkg 提示缺少依赖，补装依赖
+sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL 系，x86_64
+sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL 系，aarch64
 ```
 
 ## 快速开始
 
 ```bash
 # 1) 整盘克隆最小闭环
-sudo altroot clone -t /dev/sdb -y     # 把当前系统盘完整克隆到 /dev/sdb
-sudo altboot -p /dev/sdb -y           # 把主启动盘切到 clone 盘
+sudo altroot -c -y /dev/sdb     # 把当前系统盘完整克隆到 /dev/sdb
+sudo altboot -py /dev/sdb           # 把主启动盘切到 clone 盘
 reboot                                # 重启后即从 clone 盘启动
 
 # 2) 同盘快照：升级前留回退点
-sudo altroot snapshot create
-sudo altroot snapshot sync            # 增量同步快照
-sudo altroot snapshot activate        # 回滚时切到快照启动
+sudo altroot -C                 # 创建快照
+sudo altroot -U                 # 增量同步快照
+sudo altroot -a                 # 回滚时切到快照启动
 
 # 3) 本地备份与恢复（不依赖服务器）
-sudo altroot backup --to /data/backups
-sudo altroot restore --from /data/backups
+sudo altroot -b -d /data/backups -n myhost   # 备份到本地目录，集名 myhost
+sudo altroot -l -d /data/backups             # 列出本地备份集
+sudo altroot -R -d /data/backups -n myhost /dev/sdb  # 从集 myhost 恢复到 /dev/sdb
 ```
 
 完整用法见 [docs/manual.md](docs/manual.md)，兼容范围见官网文档页。

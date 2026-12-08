@@ -36,7 +36,7 @@ UEFI 机器把 `grub-pc` 换成 `grub-efi-amd64`（arm64 机为
 ## 固件与启动注意
 
 - UEFI 侧 Secure Boot 开/关两种环境都已实测（见兼容表）。
-- `snapshot activate` 等 GRUB 层切换要求
+- `altroot -a` 等 GRUB 层切换要求
   `GRUB_DEFAULT=saved`。Debian 默认是 `GRUB_DEFAULT=0`：
   `altboot` 遇到时会先说明、经确认后自动改好（原默认项记为
   saved_entry，行为等价）；老版本 altboot 则会明确报错提示

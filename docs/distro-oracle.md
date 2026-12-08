@@ -47,7 +47,7 @@ dnf install -y bash lvm2 rsync grub2-tools grub2-common efibootmgr dosfstools xf
 ## SELinux
 
 - 全腿在 SELinux Enforcing 下通过（UEFI 台同时 Secure
-  Boot 开）。EL 的 `snapshot sync` / `clone --sync` 在
+  Boot 开）。EL 的 `altroot -U` / `clone --sync` 在
   Enforcing + rsync ≥ 3.1 时自动排除 `security.selinux`
   属性过滤并在同步后 `setfiles -r` 重贴标签；同步日志里
   的 relabel 提示是 EL 正常口径、非失败。

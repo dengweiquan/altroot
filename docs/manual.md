@@ -226,7 +226,7 @@ ext4/xfs/swap。BIOS 下目标盘 p1 为 1M BIOS boot 分区（无
 
 ### 3.3 增量再同步（clone --sync，企业版）
 
-`altroot clone -t <盘> --sync` 是企业版功能，开源客户端不包含。
+`altroot -c -u <盘>` 是企业版功能，开源客户端不包含。
 它在已有整盘克隆的基础上只同步变化文件（rsync 文件级），同步前
 全套校验防错盘，并给每个被同步的 LV 建快照作安全带。需要该功能
 请联系 sales@xmweixun.com 了解企业版。
@@ -262,7 +262,7 @@ altroot -x               # 删除快照（二次确认）
 `altroot -Cw` 可把 `/var` 也纳入（`/var` 须是
 同 VG 内的独立 LV）。
 
-`snapshot activate` 只是改 GRUB 默认项，不动 UEFI。想验证
+`altroot -a` 只是改 GRUB 默认项，不动 UEFI。想验证
 快照又不想改默认：
 
 ```bash
