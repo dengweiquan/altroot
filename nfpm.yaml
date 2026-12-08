@@ -29,6 +29,9 @@ contents:
   - src: dist/altclient
     dst: /usr/sbin/altclient
     file_info: { mode: 0755 }
+  - src: dist/altmount
+    dst: /usr/sbin/altmount
+    file_info: { mode: 0755 }
   - src: packaging/altclient.service
     dst: /lib/systemd/system/altclient.service
     file_info: { mode: 0644 }
@@ -52,6 +55,9 @@ contents:
     file_info: { mode: 0644 }
   - src: man/altclient.1
     dst: /usr/share/man/man1/altclient.1
+    file_info: { mode: 0644 }
+  - src: man/altmount.1
+    dst: /usr/share/man/man1/altmount.1
     file_info: { mode: 0644 }
   - src: README.md
     dst: /usr/share/doc/altroot/README.md
