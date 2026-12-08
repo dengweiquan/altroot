@@ -64,11 +64,11 @@ Key points: backup data flows only from client to server (token auth + pinned se
 Download the package for your distro and architecture from [GitHub Releases](https://github.com/dengweiquan/altroot/releases). Verify the SHA-256 checksum (listed in the current.json release asset) before installing:
 
 ```bash
-sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu, amd64
-sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu, arm64
+sudo dpkg -i altroot_1.12.1-1_amd64.deb   # Debian / Ubuntu, amd64
+sudo dpkg -i altroot_1.12.1-1_arm64.deb   # Debian / Ubuntu, arm64
 sudo apt-get install -f -y                # if dpkg reports missing dependencies
-sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL family, x86_64
-sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL family, aarch64
+sudo dnf install ./altroot-1.12.1-1.x86_64.rpm   # RHEL family, x86_64
+sudo dnf install ./altroot-1.12.1-1.aarch64.rpm  # RHEL family, aarch64
 ```
 
 ## Quick start

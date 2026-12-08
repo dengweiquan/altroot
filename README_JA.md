@@ -39,11 +39,11 @@ Linux 整盘クローンとリカバリツール **altroot** のオープンソ�
 [GitHub Releases](https://github.com/dengweiquan/altroot/releases) からパッケージをダウンロードし、SHA-256（current.json に記載のチェックサム）を確認してからインストールしてください：
 
 ```bash
-sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu、amd64
-sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu、arm64
+sudo dpkg -i altroot_1.12.1-1_amd64.deb   # Debian / Ubuntu、amd64
+sudo dpkg -i altroot_1.12.1-1_arm64.deb   # Debian / Ubuntu、arm64
 sudo apt-get install -f -y                # dpkg が依存関係不足を報告した場合
-sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL 系、x86_64
-sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL 系、aarch64
+sudo dnf install ./altroot-1.12.1-1.x86_64.rpm   # RHEL 系、x86_64
+sudo dnf install ./altroot-1.12.1-1.aarch64.rpm  # RHEL 系、aarch64
 ```
 
 詳細は [docs/manual.md](docs/manual.md)（中国語）を参照してください。

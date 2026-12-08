@@ -25,7 +25,7 @@ import (
 	"github.com/dengweiquan/altroot/internal/run"
 )
 
-const version = "1.12.0"
+const version = "1.12.1"
 
 func usage() {
 	fmt.Print(`Usage: altrestore -s URL -n NAME [-S ID] [-d DIR] [-wiy] [PREFIX...]

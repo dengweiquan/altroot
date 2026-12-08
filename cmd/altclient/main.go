@@ -16,7 +16,7 @@ import (
 
 // version tracks the altroot release line; it is NOT bumped by
 // v1.9.0 work (the task forbids touching version constants).
-const version = "1.12.0"
+const version = "1.12.1"
 
 func usage() {
 	fmt.Print(`Usage: altclient {-D|-u|-l|-j} | -e PLAN

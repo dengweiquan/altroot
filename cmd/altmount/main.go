@@ -39,7 +39,7 @@ import (
 // version is the tool version. It is set to the in-development
 // 1.10.0 line; the release process finalizes it (like the
 // other tools' version constants) at release time.
-const version = "1.12.0"
+const version = "1.12.1"
 
 const defaultDataDir = "/var/lib/altrootserver"
 

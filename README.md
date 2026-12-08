@@ -63,11 +63,11 @@ Linux 整盘克隆与恢复工具的**开源客户端**，Apache License 2.0。�
 从 [GitHub Releases](https://github.com/dengweiquan/altroot/releases) 下载对应发行版与架构的安装包，下载后先校验 SHA-256（校验值见 Release 资产 current.json），一致再安装：
 
 ```bash
-sudo dpkg -i altroot_1.12.0-1_amd64.deb   # Debian / Ubuntu，amd64
-sudo dpkg -i altroot_1.12.0-1_arm64.deb   # Debian / Ubuntu，arm64
+sudo dpkg -i altroot_1.12.1-1_amd64.deb   # Debian / Ubuntu，amd64
+sudo dpkg -i altroot_1.12.1-1_arm64.deb   # Debian / Ubuntu，arm64
 sudo apt-get install -f -y                # 如 dpkg 提示缺少依赖，补装依赖
-sudo dnf install ./altroot-1.12.0-1.x86_64.rpm   # RHEL 系，x86_64
-sudo dnf install ./altroot-1.12.0-1.aarch64.rpm  # RHEL 系，aarch64
+sudo dnf install ./altroot-1.12.1-1.x86_64.rpm   # RHEL 系，x86_64
+sudo dnf install ./altroot-1.12.1-1.aarch64.rpm  # RHEL 系，aarch64
 ```
 
 ## 快速开始
